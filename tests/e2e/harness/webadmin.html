@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<!--
+  Test harness: a minimal stand-in for oVirt WebAdmin 4.5 that implements the
+  parts of the UI plugin API that OvnPlugin uses (pluginApi, register, ready,
+  options, configObject, ssoToken, currentLocale, engineBaseUrl,
+  addSecondaryMenuPlace, MessageReceived). It loads the real plugin files.
+
+  URL parameters: token=<sso token>, locale=<en_US|ru_RU>, place=<history token>
+-->
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>oVirt Open Virtualization Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; height: 100%; font-family: 'Open Sans', Helvetica, Arial, sans-serif; font-size: 12px; color: #363636; }
+    body { display: flex; flex-direction: column; background: #f5f5f5; }
+    #masthead { height: 56px; background: #030303; border-top: 2px solid #0088ce; display: flex; align-items: center; padding: 0 16px; color: #fff; flex: none; }
+    #masthead .brand { font-size: 17px; font-weight: 300; letter-spacing: .02em; }
+    #masthead .brand b { font-weight: 600; }
+    #masthead .right { margin-left: auto; display: flex; gap: 22px; color: #d1d1d1; }
+    #main { flex: 1; display: flex; min-height: 0; }
+    #nav { width: 200px; background: #292e34; flex: none; position: relative; }
+    #nav ul { list-style: none; margin: 0; padding: 8px 0; }
+    #nav li > a { display: flex; align-items: center; gap: 10px; color: #d1d1d1; text-decoration: none; padding: 11px 16px; font-size: 13px; border-left: 3px solid transparent; cursor: pointer; }
+    #nav li > a:hover, #nav li.active > a { background: #393f44; color: #fff; }
+    #nav li.active > a { border-left-color: #0088ce; }
+    #nav li > a .chev { margin-left: auto; opacity: .7; }
+    #nav .icon { width: 16px; text-align: center; opacity: .8; }
+    .secondary { display: none; position: absolute; left: 200px; top: 0; bottom: 0; width: 220px; background: #393f44; z-index: 10; padding: 8px 0; box-shadow: 2px 0 6px rgba(0,0,0,.3); }
+    .secondary.open { display: block; }
+    .secondary .title { color: #fff; font-size: 13px; font-weight: 600; padding: 10px 16px; border-bottom: 1px solid #4d5258; margin-bottom: 4px; }
+    .secondary a { display: block; color: #d1d1d1; text-decoration: none; padding: 9px 16px; font-size: 13px; cursor: pointer; }
+    .secondary a:hover, .secondary a.active { background: #4d5258; color: #fff; }
+    #content { flex: 1; position: relative; min-width: 0; }
+    #content iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; background: #fff; }
+    #content .builtin { padding: 20px; }
+    #content .builtin h1 { font-size: 22px; font-weight: 400; margin: 0 0 10px; }
+  </style>
+</head>
+<body>
+  <div id="masthead">
+    <span class="brand"><b>oVirt</b> Open Virtualization Manager</span>
+    <span class="right"><span>&#9881;</span><span>admin@internal-authz &#9662;</span></span>
+  </div>
+  <div id="main">
+    <nav id="nav">
+      <ul id="primary">
+        <li data-id="dashboard"><a><span class="icon">&#9638;</span>Dashboard</a></li>
+        <li data-id="compute"><a><span class="icon">&#9635;</span>Compute<span class="chev">&#8250;</span></a></li>
+        <li data-id="network"><a data-testid="menu-network"><span class="icon">&#9737;</span>Network<span class="chev">&#8250;</span></a></li>
+        <li data-id="storage"><a><span class="icon">&#9707;</span>Storage<span class="chev">&#8250;</span></a></li>
+        <li data-id="administration"><a><span class="icon">&#9881;</span>Administration<span class="chev">&#8250;</span></a></li>
+        <li data-id="events"><a><span class="icon">&#9873;</span>Events</a></li>
+      </ul>
+      <div class="secondary" data-for="compute"><div class="title">Compute</div><a>Virtual Machines</a><a>Templates</a><a>Pools</a><a>Hosts</a><a>Data Centers</a><a>Clusters</a></div>
+      <div class="secondary" data-for="network" data-testid="network-flyout"><div class="title">Network</div><a data-place="networks">Networks</a><a data-place="vnicProfiles">Vnic Profiles</a></div>
+      <div class="secondary" data-for="storage"><div class="title">Storage</div><a>Domains</a><a>Volumes</a><a>Disks</a></div>
+      <div class="secondary" data-for="administration"><div class="title">Administration</div><a>Providers</a><a>Quota</a><a>Users</a><a>Configure</a></div>
+    </nav>
+    <div id="content"><div class="builtin"><h1>Dashboard</h1><p>WebAdmin test harness.</p></div></div>
+  </div>
+
+  <script>
+  (function () {
+    'use strict';
+    var params = new URLSearchParams(location.search);
+    var token = params.get('token') || 'dev';
+    var locale = params.get('locale') || 'en_US';
+    var places = {};            // history token -> {url, label}
+    var plugin = { handlers: null, allowed: [], config: {} };
+    window.__harness = { errors: [], places: places, messages: [] };
+
+    function err(msg) { window.__harness.errors.push(msg); console.error('[harness] ' + msg); }
+
+    function closeFlyouts() {
+      document.querySelectorAll('.secondary').forEach(function (s) { s.classList.remove('open'); });
+    }
+
+    document.querySelectorAll('#primary > li').forEach(function (li) {
+      li.querySelector('a').addEventListener('click', function () {
+        var id = li.getAttribute('data-id');
+        var fly = document.querySelector('.secondary[data-for="' + id + '"]');
+        var wasOpen = fly && fly.classList.contains('open');
+        closeFlyouts();
+        if (fly && !wasOpen) fly.classList.add('open');
+        if (!fly) showBuiltin(li.textContent.trim(), id);
+      });
+    });
+
+    document.querySelectorAll('.secondary a[data-place]').forEach(function (a) {
+      a.addEventListener('click', function () { showBuiltin(a.textContent, a.getAttribute('data-place')); });
+    });
+
+    function setActive(primaryId, place) {
+      document.querySelectorAll('#primary > li').forEach(function (li) {
+        li.classList.toggle('active', li.getAttribute('data-id') === primaryId);
+      });
+      document.querySelectorAll('.secondary a').forEach(function (a) {
+        a.classList.toggle('active', a.getAttribute('data-place') === place);
+      });
+    }
+
+    function showBuiltin(title, place) {
+      closeFlyouts();
+      var primary = (document.querySelector('.secondary a[data-place="' + place + '"]') || { closest: function () { return null; } }).closest('.secondary');
+      setActive(primary ? primary.getAttribute('data-for') : place, place);
+      document.getElementById('content').innerHTML = '<div class="builtin"><h1></h1><p>Built-in WebAdmin view (not part of the test).</p></div>';
+      document.querySelector('#content h1').textContent = title;
+      history.replaceState(null, '', '#' + place);
+    }
+
+    function showPlace(place) {
+      var p = places[place];
+      if (!p) return false;
+      closeFlyouts();
+      setActive(p.primary, place);
+      var content = document.getElementById('content');
+      content.innerHTML = '';
+      var iframe = document.createElement('iframe');
+      iframe.setAttribute('data-testid', 'place-' + place);
+      iframe.src = p.url;
+      content.appendChild(iframe);
+      history.replaceState(null, '', '#' + place);
+      return true;
+    }
+
+    // --- UI plugin API (subset of org.ovirt.engine.ui.webadmin.plugin.api.PluginUiFunctions)
+    window.pluginApi = function (name) {
+      if (name !== 'OvnPlugin') err('unexpected plugin name ' + name);
+      return {
+        register: function (h) { plugin.handlers = h; },
+        options: function (o) { plugin.allowed = (o && o.allowedMessageOrigins) || []; },
+        configObject: function () { return plugin.config; },
+        ssoToken: function () { return token; },
+        currentLocale: function () { return locale; },
+        engineBaseUrl: function () { return location.origin + '/ovirt-engine/'; },
+        loginUserName: function () { return 'admin'; },
+        addSecondaryMenuPlace: function (primaryId, label, historyToken, contentUrl, opts) {
+          var fly = document.querySelector('.secondary[data-for="' + primaryId + '"]');
+          if (!fly) { err('unknown primary menu id "' + primaryId + '"'); return; }
+          places[historyToken] = { url: contentUrl, label: label, primary: primaryId, priority: (opts && opts.priority) || 0 };
+          var a = document.createElement('a');
+          a.textContent = label;
+          a.setAttribute('data-place', historyToken);
+          a.setAttribute('data-testid', 'menu-' + historyToken);
+          a.addEventListener('click', function () { showPlace(historyToken); });
+          fly.appendChild(a);
+        },
+        addPrimaryMenuPlace: function () { err('addPrimaryMenuPlace is not expected'); },
+        ready: function () {
+          if (!plugin.handlers) { err('ready() before register()'); return; }
+          if (plugin.handlers.UiInit) plugin.handlers.UiInit();
+          var initial = location.hash.slice(1);
+          if (initial) showPlace(initial);
+          window.__harness.ready = true;
+        }
+      };
+    };
+
+    window.addEventListener('message', function (ev) {
+      var ok = plugin.allowed.indexOf('*') >= 0 || plugin.allowed.indexOf(ev.origin) >= 0;
+      window.__harness.messages.push({ origin: ev.origin, allowed: ok, type: ev.data && ev.data.type });
+      if (!ok || !plugin.handlers || !plugin.handlers.MessageReceived) return;
+      plugin.handlers.MessageReceived(ev.data, ev.source);
+    });
+
+    // --- load the plugin like WebAdmin does: descriptor config + hidden host page
+    fetch('harness/ovn.json').then(function (r) { return r.json(); }).then(function (desc) {
+      plugin.config = desc.config || {};
+      var host = document.createElement('iframe');
+      host.style.display = 'none';
+      host.src = desc.url;   // plugin/OvnPlugin/plugin.html (relative to /ovirt-engine/webadmin/)
+      document.body.appendChild(host);
+    }).catch(function (e) { err('cannot load ovn.json: ' + e); });
+  })();
+  </script>
+</body>
+</html>

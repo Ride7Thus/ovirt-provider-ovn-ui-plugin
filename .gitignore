@@ -1,0 +1,13 @@
+node_modules/
+dist/
+packages/*/dist/
+*.tsbuildinfo
+test-results/
+playwright-report/
+screenshots-real/
+tests/e2e/.calls/
+.DS_Store
+.vscode/
+.idea/
+test-results-real/
+playwright-report-real/

@@ -1,0 +1,12 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "../dist/types-tests",
+    "rootDir": ".",
+    "types": ["node"],
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "noImplicitAny": false
+  },
+  "include": ["e2e", "e2e-real", "*.ts"],
+  "references": [{ "path": "../packages/mock-provider" }]
+}

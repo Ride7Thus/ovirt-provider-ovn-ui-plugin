@@ -1,0 +1,20 @@
+{
+  "name": "@ovn-ui/shared",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "gen": "openapi-typescript ../../contracts/network-v2.yaml --default-non-nullable false -o src/gen/network.d.ts && openapi-typescript ../../contracts/identity-v2.yaml --default-non-nullable false -o src/gen/identity.d.ts && openapi-typescript ../../contracts/load-balancer-v2.yaml --default-non-nullable false -o src/gen/lb.d.ts"
+  },
+  "dependencies": {
+    "openapi-fetch": "^0.17.0",
+    "openapi-typescript-helpers": "*"
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  }
+}

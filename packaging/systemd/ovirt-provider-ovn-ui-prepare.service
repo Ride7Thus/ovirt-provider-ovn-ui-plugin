@@ -1,0 +1,9 @@
+[Unit]
+Description=Prepare the configuration of the oVirt OVN UI container
+Documentation=https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin
+# runs again on every (re)start of ovirt-provider-ovn-ui.service (Requires=)
+Before=ovirt-provider-ovn-ui.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/ovirt-provider-ovn-ui/prepare

@@ -1,0 +1,65 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { FastifyInstance } from 'fastify';
+import { buildMock } from '../../mock-provider/src/server';
+import { buildApp } from '../src/app';
+import { loadConfig } from '../src/config';
+
+let mock: FastifyInstance;
+let bff: FastifyInstance;
+
+beforeAll(async () => {
+  mock = buildMock({ staticToken: 'tok' });
+  const addr = await mock.listen({ port: 0, host: '127.0.0.1' });
+  bff = buildApp(
+    loadConfig({
+      PROVIDER_NETWORK_URL: `${addr}/network/v2.0`,
+      PROVIDER_IDENTITY_URL: `${addr}/identity/v2.0`,
+      PROVIDER_LB_URL: `${addr}/lb/v2`,
+      ENGINE_URL: `${addr}/engine/ovirt-engine`,
+      LOG_LEVEL: 'silent',
+    }),
+  );
+});
+afterAll(async () => {
+  await bff.close();
+  await mock.close();
+});
+
+describe('bff', () => {
+  it('proxies the networking API with the token', async () => {
+    const r = await bff.inject({ method: 'GET', url: '/api/network/networks?name=web-tier', headers: { 'x-auth-token': 'tok' } });
+    expect(r.statusCode).toBe(200);
+    expect(r.json().networks).toHaveLength(1);
+  });
+  it('passes provider errors through', async () => {
+    const r = await bff.inject({ method: 'GET', url: '/api/network/networks' });
+    expect(r.statusCode).toBe(403);
+    expect(r.json().error.message).toBeTruthy();
+  });
+  it('proxies bodies', async () => {
+    const r = await bff.inject({
+      method: 'POST',
+      url: '/api/network/networks',
+      headers: { 'x-auth-token': 'tok', 'content-type': 'application/json' },
+      payload: JSON.stringify({ network: { name: 'new-net' } }),
+    });
+    expect(r.statusCode).toBe(201);
+    expect(r.json().network.name).toBe('new-net');
+  });
+  it('maps engine VMs', async () => {
+    const r = await bff.inject({ method: 'GET', url: '/api/engine/vms', headers: { 'x-auth-token': 'tok' } });
+    expect(r.statusCode).toBe(200);
+    const vm = r.json().vms.find((v: { name: string }) => v.name === 'web-01');
+    expect(vm).toMatchObject({ status: 'up', cluster: 'Production' });
+  });
+  it('reports capabilities', async () => {
+    const r = await bff.inject({ method: 'GET', url: '/api/capabilities' });
+    expect(r.json()).toMatchObject({ lb: true, engine: true });
+  });
+  it('answers 502 when the provider is down', async () => {
+    const down = buildApp(loadConfig({ PROVIDER_NETWORK_URL: 'http://127.0.0.1:1/v2.0', LOG_LEVEL: 'silent' }));
+    const r = await down.inject({ method: 'GET', url: '/api/network/networks', headers: { 'x-auth-token': 'tok' } });
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error.code).toBe(502);
+  });
+});

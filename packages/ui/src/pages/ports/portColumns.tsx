@@ -1,0 +1,92 @@
+import type { Port } from '@ovn-ui/shared';
+import { compareIp } from '@ovn-ui/shared';
+import { Link } from 'react-router-dom';
+import { isServicePort } from '../../app/data';
+import { portOwner } from '../../app/describe';
+import { Mono, Muted, NameLink, Tag, UpDown, VmName } from '../../components/Bits';
+import type { Column } from '../../components/ResourceList';
+import type { T } from '../../i18n';
+import type { PortContext } from './usePortContext';
+
+export type PortColumnKey = 'status' | 'name' | 'owner' | 'network' | 'ip' | 'mac' | 'fip' | 'sg' | 'host';
+
+export function portColumns(ctx: PortContext, t: T, only?: PortColumnKey[]): Column<Port>[] {
+  const all: Column<Port>[] = [
+    { key: 'status', title: '', render: (p) => <UpDown up={p.admin_state_up} />, sort: (p) => (p.admin_state_up ? 0 : 1) },
+    {
+      key: 'name',
+      title: t('common.name'),
+      render: (p) => (
+        <NameLink to={`/ports/${p.id}`} testId={`link-port-${p.id}`}>
+          {p.name || <Mono>{p.id.slice(0, 8)}</Mono>}
+        </NameLink>
+      ),
+      sort: (p) => p.name,
+      nowrap: true,
+    },
+    {
+      key: 'owner',
+      title: t('port.owner'),
+      render: (p) => {
+        const o = portOwner(p, ctx.owner, t);
+        if (o.kind === 'vm') return <VmName vm={ctx.owner.vms.get(p.device_id!)} />;
+        if (o.kind === 'none') return <Muted>—</Muted>;
+        if (o.kind === 'other') return <VmName id={p.device_id} />;
+        const color = o.kind === 'fip' ? 'cyan' : o.kind === 'lb' || o.kind === 'lbhm' ? 'purple' : 'blue';
+        return <Tag color={color}>{o.link ? <Link to={o.link}>{o.label}</Link> : o.label}</Tag>;
+      },
+      sort: (p) => portOwner(p, ctx.owner, t).label,
+      nowrap: true,
+    },
+    {
+      key: 'network',
+      title: t('port.network'),
+      render: (p) => {
+        const n = ctx.networks.get(p.network_id);
+        return n ? <NameLink to={`/networks/${n.id}`}>{n.name}</NameLink> : <Mono>{p.network_id.slice(0, 8)}</Mono>;
+      },
+      sort: (p) => ctx.networks.get(p.network_id)?.name,
+    },
+    {
+      key: 'ip',
+      title: t('port.ip'),
+      render: (p) => (p.fixed_ips[0]?.ip_address ? <Mono>{p.fixed_ips[0].ip_address}</Mono> : <Muted>—</Muted>),
+      sort: (p) => p.fixed_ips[0]?.ip_address ?? '',
+    },
+    { key: 'mac', title: t('port.mac'), render: (p) => (p.mac_address ? <Mono>{p.mac_address}</Mono> : <Muted>—</Muted>), sort: (p) => p.mac_address },
+    {
+      key: 'fip',
+      title: t('port.floatingIp'),
+      render: (p) => {
+        const f = ctx.fipByPort.get(p.id);
+        return f ? <Tag color="cyan">{f.floating_ip_address}</Tag> : <Muted>—</Muted>;
+      },
+      sort: (p) => ctx.fipByPort.get(p.id)?.floating_ip_address,
+    },
+    {
+      key: 'sg',
+      title: t('port.securityGroups'),
+      render: (p) =>
+        !p.port_security_enabled ? (
+          <Muted>{t('common.no')}</Muted>
+        ) : (
+          p.security_groups.map((g) => ctx.sgs.get(g)?.name ?? g.slice(0, 8)).join(', ') || <Muted>—</Muted>
+        ),
+    },
+    { key: 'host', title: t('port.host'), render: (p) => p['binding:host_id'] ?? <Muted>—</Muted>, sort: (p) => p['binding:host_id'] },
+  ];
+  return only ? only.map((k) => all.find((c) => c.key === k)!) : all;
+}
+
+export function portSearchText(p: Port, ctx: PortContext, t: T): string {
+  const o = portOwner(p, ctx.owner, t);
+  return [p.name, p.id, p.mac_address, p.fixed_ips[0]?.ip_address, o.label, ctx.networks.get(p.network_id)?.name, ctx.fipByPort.get(p.id)?.floating_ip_address, p['binding:host_id']]
+    .filter(Boolean)
+    .join(' ');
+}
+
+export function sortByIp(a: Port, b: Port) {
+  return compareIp(a.fixed_ips[0]?.ip_address ?? '', b.fixed_ips[0]?.ip_address ?? '');
+}
+
+export { isServicePort };

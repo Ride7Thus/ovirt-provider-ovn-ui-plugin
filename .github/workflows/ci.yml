@@ -1,0 +1,44 @@
+# Everything runs through the make targets, i.e. in containers, as locally.
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies (dev image + npm in a volume)
+        run: make deps
+      - name: Lint, types, unit tests
+        run: make lint typecheck test
+      - name: Playwright against the mock provider (screenshots compared with screenshots/)
+        run: make e2e
+      - name: Contract coverage (every operationId of contracts/*.yaml)
+        run: make coverage
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            playwright-report/
+            test-results/
+
+  package:
+    runs-on: ubuntu-24.04
+    needs: checks
+    steps:
+      - uses: actions/checkout@v4
+      - name: Production image
+        run: make image
+      - name: Image tarball (x86_64) for the -image RPM
+        run: make image-tar
+      - name: RPMs
+        run: make rpm
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpms
+          path: dist/rpmbuild/RPMS/**/*.rpm

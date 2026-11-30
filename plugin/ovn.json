@@ -1,0 +1,13 @@
+{
+  "name": "OvnPlugin",
+  "url": "plugin/OvnPlugin/plugin.html",
+  "resourcePath": "ovn-resources",
+  "lazyLoad": false,
+  "config": {
+    "uiUrl": "/ovirt-provider-ovn-ui/?embedded=1",
+    "menuContainerId": "network",
+    "menuLabel": "OVN",
+    "menuPriority": 10,
+    "allowedMessageOrigins": []
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@ovn-ui/mock-provider",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "In-memory ovirt-provider-ovn (Networking, Identity, Load Balancer) + fake engine VMs API, validated against contracts/*.yaml",
+  "exports": {
+    ".": "./src/index.ts",
+    "./contracts": "./src/contracts.ts"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts"
+  },
+  "dependencies": {
+    "@ovn-ui/shared": "*",
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1",
+    "fastify": "^5.12.8",
+    "yaml": "^2.9.1"
+  }
+}

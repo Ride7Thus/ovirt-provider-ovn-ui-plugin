@@ -1,0 +1,495 @@
+/*
+ * oVirt WebAdmin look on top of PatternFly 5.
+ * WebAdmin 4.5 uses PatternFly 3 era styling: Open Sans 12px, #0088ce
+ * accents, square-ish controls, dense tables with grey headers, a black
+ * masthead and a dark vertical navigation.
+ */
+:root {
+  --ovirt-blue: #0088ce;
+  --ovirt-blue-dark: #00659c;
+  --ovirt-blue-light: #def3ff;
+  --ovirt-masthead: #030303;
+  --ovirt-nav: #292e34;
+  --ovirt-nav-hover: #393f44;
+  --ovirt-bg: #f5f5f5;
+  --ovirt-border: #d1d1d1;
+  --ovirt-text: #363636;
+  --ovirt-muted: #72767b;
+  --ovirt-green: #3f9c35;
+  --ovirt-red: #cc0000;
+  --ovirt-orange: #ec7a08;
+  --ovirt-table-head: #f5f5f5;
+  --ovirt-row-selected: #def3ff;
+
+  --pf-v5-global--FontFamily--text: 'Open Sans', Helvetica, Arial, sans-serif;
+  --pf-v5-global--FontFamily--heading: 'Open Sans', Helvetica, Arial, sans-serif;
+  --pf-v5-global--FontFamily--sans-serif: 'Open Sans', Helvetica, Arial, sans-serif;
+  --pf-v5-global--FontSize--md: 13px;
+  --pf-v5-global--FontSize--sm: 12px;
+  --pf-v5-global--FontSize--xs: 11px;
+  --pf-v5-global--FontSize--lg: 15px;
+  --pf-v5-global--FontSize--xl: 18px;
+  --pf-v5-global--FontSize--2xl: 20px;
+  --pf-v5-global--Color--100: var(--ovirt-text);
+  --pf-v5-global--Color--200: var(--ovirt-muted);
+  --pf-v5-global--primary-color--100: var(--ovirt-blue);
+  --pf-v5-global--primary-color--200: var(--ovirt-blue-dark);
+  --pf-v5-global--link--Color: var(--ovirt-blue);
+  --pf-v5-global--link--Color--hover: var(--ovirt-blue-dark);
+  --pf-v5-global--BorderRadius--sm: 1px;
+  --pf-v5-global--BorderRadius--lg: 1px;
+  --pf-v5-global--BorderColor--100: var(--ovirt-border);
+  --pf-v5-global--BackgroundColor--200: var(--ovirt-bg);
+  --pf-v5-global--success-color--100: var(--ovirt-green);
+  --pf-v5-global--danger-color--100: var(--ovirt-red);
+  --pf-v5-global--warning-color--100: var(--ovirt-orange);
+  --pf-v5-global--spacer--form-element: 4px;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  color: var(--ovirt-text);
+  background: var(--ovirt-bg);
+  font-size: 13px;
+}
+
+/* --- masthead (standalone mode only; in WebAdmin the engine has its own) */
+.ovirt-masthead.pf-v5-c-masthead {
+  --pf-v5-c-masthead--BackgroundColor: var(--ovirt-masthead);
+  --pf-v5-c-masthead--m-display-inline--PaddingTop: 0;
+  --pf-v5-c-masthead--m-display-inline--PaddingBottom: 0;
+  min-height: 50px;
+  border-top: 2px solid var(--ovirt-blue);
+}
+.ovirt-brand {
+  color: #fff;
+  font-size: 18px;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ovirt-brand b {
+  font-weight: 600;
+}
+
+/* --- secondary navigation of the OVN page */
+.ovn-sidebar.pf-v5-c-page__sidebar {
+  --pf-v5-c-page__sidebar--BackgroundColor: var(--ovirt-nav);
+  --pf-v5-c-page__sidebar--Width: 200px;
+  --pf-v5-c-page__sidebar--md--Width: 200px;
+  box-shadow: none;
+}
+.ovn-sidebar .pf-v5-c-nav {
+  --pf-v5-c-nav__link--FontSize: 13px;
+  --pf-v5-c-nav__link--PaddingTop: 9px;
+  --pf-v5-c-nav__link--PaddingBottom: 9px;
+  --pf-v5-c-nav__link--Color: #d1d1d1;
+  --pf-v5-c-nav__link--hover--Color: #fff;
+  --pf-v5-c-nav__link--hover--BackgroundColor: var(--ovirt-nav-hover);
+  --pf-v5-c-nav__link--m-current--Color: #fff;
+  --pf-v5-c-nav__link--m-current--BackgroundColor: var(--ovirt-nav-hover);
+  --pf-v5-c-nav__section-title--Color: #8b8d8f;
+  --pf-v5-c-nav__section-title--FontSize: 11px;
+}
+.ovn-sidebar .pf-v5-c-nav__link.pf-m-current::after,
+.ovn-sidebar .pf-v5-c-nav__link.active::after {
+  border-left: 3px solid var(--ovirt-blue);
+  border-color: var(--ovirt-blue);
+}
+.ovn-sidebar .pf-v5-c-nav__link {
+  padding-top: 7px;
+  padding-bottom: 7px;
+}
+.ovn-sidebar .pf-v5-c-nav__item {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+.ovn-sidebar .pf-v5-c-nav__section + .pf-v5-c-nav__section {
+  margin-top: 14px;
+}
+.ovn-sidebar .pf-v5-c-nav__section-title {
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-bottom: none;
+  padding-bottom: 2px;
+}
+.ovn-sidebar .pf-v5-c-nav__link svg {
+  width: 14px;
+  margin-right: 8px;
+  color: #8b8d8f;
+}
+.ovn-sidebar .pf-v5-c-nav__link.active svg,
+.ovn-sidebar .pf-v5-c-nav__link:hover svg {
+  color: #fff;
+}
+
+/* --- page */
+.pf-v5-c-page {
+  --pf-v5-c-page--BackgroundColor: var(--ovirt-bg);
+}
+.pf-v5-c-page__main-section {
+  --pf-v5-c-page__main-section--PaddingTop: 12px;
+  --pf-v5-c-page__main-section--PaddingRight: 20px;
+  --pf-v5-c-page__main-section--PaddingBottom: 12px;
+  --pf-v5-c-page__main-section--PaddingLeft: 20px;
+}
+.ovn-page-header {
+  background: #fff;
+  border-bottom: 1px solid var(--ovirt-border);
+}
+.ovn-page-header .pf-v5-c-breadcrumb {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+.ovn-page-header h1 {
+  font-size: 22px;
+  font-weight: 400;
+  margin: 0;
+}
+
+/* --- buttons: PatternFly 3 shape */
+.pf-v5-c-button {
+  --pf-v5-c-button--BorderRadius: 1px;
+  --pf-v5-c-button--PaddingTop: 3px;
+  --pf-v5-c-button--PaddingBottom: 3px;
+  --pf-v5-c-button--PaddingRight: 10px;
+  --pf-v5-c-button--PaddingLeft: 10px;
+  --pf-v5-c-button--FontSize: 12px;
+  --pf-v5-c-button--LineHeight: 1.6;
+}
+.pf-v5-c-button.pf-m-primary {
+  --pf-v5-c-button--m-primary--BackgroundColor: var(--ovirt-blue);
+  --pf-v5-c-button--m-primary--hover--BackgroundColor: var(--ovirt-blue-dark);
+  background-image: linear-gradient(to bottom, #39a5dc 0%, #0088ce 100%);
+  border: 1px solid #00659c;
+}
+.pf-v5-c-button.pf-m-primary:hover {
+  background-image: none;
+}
+.pf-v5-c-button.pf-m-secondary {
+  --pf-v5-c-button--m-secondary--Color: var(--ovirt-text);
+  --pf-v5-c-button--m-secondary--BorderColor: #bbb;
+  --pf-v5-c-button--m-secondary--hover--Color: var(--ovirt-text);
+  --pf-v5-c-button--m-secondary--hover--BorderColor: #8b8d8f;
+  --pf-v5-c-button--after--BorderWidth: 0;
+  background-image: linear-gradient(to bottom, #fafafa 0%, #ededed 100%);
+  border: 1px solid #bbb;
+}
+.pf-v5-c-button.pf-m-secondary:hover {
+  background-image: none;
+  background-color: #ededed;
+}
+.pf-v5-c-button.pf-m-secondary.pf-m-danger {
+  --pf-v5-c-button--m-secondary--Color: var(--ovirt-red);
+}
+
+/* --- forms */
+.pf-v5-c-form-control {
+  --pf-v5-c-form-control--BorderRadius: 1px;
+  --pf-v5-c-form-control--FontSize: 12px;
+  --pf-v5-c-form-control--PaddingTop: 3px;
+  --pf-v5-c-form-control--PaddingBottom: 3px;
+}
+.pf-v5-c-form {
+  --pf-v5-c-form--GridGap: 10px;
+  --pf-v5-c-form__section--MarginTop: 4px;
+  --pf-v5-c-form__section--GridGap: 10px;
+  --pf-v5-c-form--m-horizontal__group-label--md--GridColumnWidth: 170px;
+  --pf-v5-c-form__group-label--PaddingBottom: 0;
+}
+.pf-v5-c-form.pf-m-horizontal .pf-v5-c-form__group-label {
+  padding-top: 4px;
+}
+/* nested options (physical network, subnet) are indented like WebAdmin sub-panels */
+.pf-v5-c-form__section {
+  background: #fafafa;
+  border: 1px solid #ededed;
+  padding: 10px 12px;
+  margin-top: 0 !important;
+}
+.pf-v5-c-check__description,
+.pf-v5-c-radio__description {
+  font-size: 11px;
+}
+.pf-v5-c-form__helper-text {
+  font-size: 11px;
+}
+.pf-v5-c-modal-box__body {
+  padding-top: 16px;
+}
+.pf-v5-c-form__label-text {
+  font-weight: 600;
+  font-size: 12px;
+}
+
+/* --- toolbar + table (WebAdmin grid) */
+.ovn-toolbar.pf-v5-c-toolbar {
+  --pf-v5-c-toolbar--PaddingTop: 8px;
+  --pf-v5-c-toolbar--PaddingBottom: 8px;
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+  border-bottom: none;
+}
+.ovn-table-wrap {
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+}
+.ovn-table.pf-v5-c-table {
+  --pf-v5-c-table--cell--FontSize: 12px;
+  --pf-v5-c-table--cell--PaddingTop: 5px;
+  --pf-v5-c-table--cell--PaddingBottom: 5px;
+  --pf-v5-c-table--cell--first-last-child--PaddingLeft: 10px;
+  --pf-v5-c-table--cell--first-last-child--PaddingRight: 10px;
+  --pf-v5-c-table--cell--PaddingLeft: 10px;
+  --pf-v5-c-table--cell--PaddingRight: 10px;
+  --pf-v5-c-table--border-width--base: 1px;
+  --pf-v5-c-table--BorderColor: #ededed;
+}
+.ovn-table.pf-v5-c-table thead th {
+  background: var(--ovirt-table-head);
+  font-weight: 600;
+  font-size: 12px;
+  border-bottom: 1px solid var(--ovirt-border);
+  border-right: 1px solid #ededed;
+  white-space: nowrap;
+}
+.ovn-table.pf-v5-c-table tbody tr {
+  cursor: default;
+}
+.ovn-table.pf-v5-c-table tbody tr:hover td {
+  background: #f5f5f5;
+}
+.ovn-table.pf-v5-c-table tbody tr.ovn-selected td {
+  background: var(--ovirt-row-selected);
+}
+.ovn-table.pf-v5-c-table td {
+  border-right: 1px solid #f5f5f5;
+}
+
+/* --- detail tabs (WebAdmin sub-tabs) */
+.ovn-tabs.pf-v5-c-tabs {
+  --pf-v5-c-tabs__link--FontSize: 13px;
+  --pf-v5-c-tabs__link--PaddingTop: 6px;
+  --pf-v5-c-tabs__link--PaddingBottom: 6px;
+  --pf-v5-c-tabs__item--m-current__link--after--BorderColor: var(--ovirt-blue);
+  --pf-v5-c-tabs__item--m-current__link--Color: var(--ovirt-text);
+  background: #fff;
+}
+
+/* --- cards (dashboard) */
+.pf-v5-c-card {
+  --pf-v5-c-card--BoxShadow: none;
+  border: 1px solid var(--ovirt-border);
+  border-top: 2px solid transparent;
+}
+.ovn-card-accent {
+  border-top-color: var(--ovirt-blue) !important;
+}
+
+/* --- modals: WebAdmin dialog look */
+.pf-v5-c-modal-box {
+  --pf-v5-c-modal-box--BorderRadius: 1px;
+}
+.pf-v5-c-modal-box__header {
+  background: #f5f5f5;
+  border-bottom: 1px solid var(--ovirt-border);
+  padding-bottom: 12px !important;
+}
+.pf-v5-c-modal-box__title {
+  font-size: 16px;
+  font-weight: 400;
+}
+.pf-v5-c-modal-box__footer {
+  border-top: 1px solid var(--ovirt-border);
+  padding-top: 12px !important;
+  justify-content: flex-end;
+}
+
+/* --- status icons */
+.ovn-status-up {
+  color: var(--ovirt-green);
+}
+.ovn-status-down {
+  color: var(--ovirt-red);
+}
+.ovn-status-warn {
+  color: var(--ovirt-orange);
+}
+.ovn-status-unknown {
+  color: var(--ovirt-muted);
+}
+
+.ovn-mono {
+  font-family: 'DejaVu Sans Mono', Menlo, Consolas, monospace;
+  font-size: 12px;
+}
+.ovn-muted {
+  color: var(--ovirt-muted);
+}
+
+.ovn-login-bg {
+  min-height: 100%;
+  background: radial-gradient(ellipse at top left, #1b2a3a 0%, #030303 70%);
+}
+
+/* deterministic screenshots */
+.ovn-no-anim *,
+.ovn-no-anim *::before,
+.ovn-no-anim *::after {
+  animation: none !important;
+  transition: none !important;
+  caret-color: transparent !important;
+}
+
+/* load balancer status tree */
+.ovn-tree,
+.ovn-tree ul {
+  list-style: none;
+  margin: 0;
+  padding-left: 22px;
+}
+.ovn-tree {
+  padding-left: 0;
+}
+.ovn-tree li {
+  position: relative;
+  padding: 3px 0;
+}
+.ovn-tree ul > li::before {
+  content: '';
+  position: absolute;
+  left: -14px;
+  top: 0;
+  bottom: 50%;
+  width: 10px;
+  border-left: 1px solid var(--ovirt-border);
+  border-bottom: 1px solid var(--ovirt-border);
+}
+.ovn-tree-label {
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+}
+
+/* wizard header like the other WebAdmin dialogs */
+.pf-v5-c-wizard__header {
+  --pf-v5-c-wizard__header--BackgroundColor: #f5f5f5;
+  --pf-v5-c-wizard__header--PaddingTop: 16px;
+  --pf-v5-c-wizard__header--PaddingBottom: 12px;
+  border-bottom: 1px solid var(--ovirt-border);
+}
+.pf-v5-c-wizard__title-text {
+  color: var(--ovirt-text);
+  font-size: 16px;
+  font-weight: 400;
+}
+.pf-v5-c-wizard__close .pf-v5-c-button {
+  color: var(--ovirt-text);
+}
+.pf-v5-c-wizard__nav-link.pf-m-current::before {
+  background-color: var(--ovirt-blue);
+}
+
+/* dashboard */
+.ovn-tile .pf-v5-c-card__title a {
+  color: var(--ovirt-text);
+  font-weight: 600;
+}
+.ovn-tile-value {
+  font-size: 32px;
+  font-weight: 300;
+  line-height: 1.1;
+}
+.ovn-tile-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: var(--ovirt-muted);
+}
+.ovn-tile-parts b {
+  color: var(--ovirt-text);
+}
+.ovn-tile-note {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--ovirt-muted);
+}
+.ovn-usage {
+  width: 100%;
+  border-collapse: collapse;
+}
+.ovn-usage td {
+  padding: 5px 8px 5px 0;
+  vertical-align: middle;
+  border-bottom: 1px solid #f0f0f0;
+  font-size: 12px;
+}
+.ovn-usage .ovn-mono {
+  font-size: 11px;
+}
+.ovn-warnings li {
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+/* topology */
+.ovn-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+  padding: 6px 12px;
+  background: #fff;
+  border: 1px solid var(--ovirt-border);
+  border-top: none;
+  font-size: 12px;
+}
+.ovn-legend img {
+  vertical-align: -3px;
+}
+.ovn-legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border: 2px solid;
+  border-radius: 3px;
+  vertical-align: -2px;
+}
+.ovn-legend-line {
+  display: inline-block;
+  width: 22px;
+  border-top: 2px solid;
+  vertical-align: 3px;
+}
+.ovn-legend-fip {
+  font-family: 'DejaVu Sans Mono', monospace;
+  font-size: 10px;
+  color: #005f69;
+  background: #e6f6f8;
+  border: 1px solid #008a9a;
+  border-radius: 3px;
+  padding: 0 4px;
+}
+.ovn-legend-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--ovirt-border);
+}
+.ovn-topology {
+  width: 100%;
+  min-height: 420px;
+}
+
+.ovn-toolbar .pf-v5-c-check {
+  margin-right: 12px;
+  white-space: nowrap;
+}

@@ -1,0 +1,41 @@
+# Quadlet unit (podman >= 4.4): systemd generates ovirt-provider-ovn-ui.service.
+# Local changes go to ovirt-provider-ovn-ui.container.d/*.conf drop-ins,
+# for example another Image=.
+[Unit]
+Description=oVirt OVN UI (web UI of ovirt-provider-ovn)
+Documentation=https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin
+Wants=network-online.target
+After=network-online.target ovirt-provider-ovn.service
+# writes /run/ovirt-provider-ovn-ui/auto.env before the env files are read
+Requires=ovirt-provider-ovn-ui-prepare.service
+After=ovirt-provider-ovn-ui-prepare.service
+
+[Container]
+Image=@IMAGE@
+ContainerName=ovirt-provider-ovn-ui
+# host network: the provider and the engine are reached as on the host;
+# the BFF listens on 127.0.0.1:8099 (BFF_HOST/BFF_PORT in auto.env)
+Network=host
+# written by ovirt-provider-ovn-ui-prepare.service from the provider configuration
+EnvironmentFile=/run/ovirt-provider-ovn-ui/auto.env
+# local overrides (all commented out by default)
+EnvironmentFile=/etc/ovirt-provider-ovn-ui/ui.env
+Environment=CA_FILE=/config/ca.pem
+Volume=/run/ovirt-provider-ovn-ui:/config:ro,Z
+User=1001
+ReadOnly=true
+NoNewPrivileges=true
+DropCapability=ALL
+AutoUpdate=registry
+HealthCmd=/bin/sh -c 'curl -fsS http://127.0.0.1:$${BFF_PORT:-8099}/healthz'
+HealthInterval=30s
+HealthStartPeriod=20s
+
+[Service]
+Restart=always
+RestartSec=5
+# the first start may pull the image
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

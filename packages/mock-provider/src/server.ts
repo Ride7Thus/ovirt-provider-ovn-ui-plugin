@@ -1,0 +1,178 @@
+// Mock ovirt-provider-ovn on one port:
+//   /network/<ver>/...   Networking API      (real provider: :9696/v2.0)
+//   /identity/<ver>/...  Identity API        (real provider: :35357/v2.0)
+//   /lb/<ver>/...        Load Balancer API   (real provider: :9876/v2)
+//   /engine/ovirt-engine/api/vms   fake engine REST API
+//   /__mock/...          test control: sessions, faults, call log
+// Every request and response is validated against contracts/*.yaml; any
+// violation is recorded and served by GET /__mock/calls.
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import { Contracts, type ApiName } from './contracts';
+import { identityHandlers } from './identity';
+import { lbHandlers } from './lb';
+import { networkHandlers, type Handler } from './network';
+import { engineVms } from './engine';
+import { seed, SCENARIOS } from './seed';
+import { HttpError, Session, TITLES } from './state';
+
+export interface MockOptions {
+  /** Token of a pre-created "default" session for dev (e.g. "dev"). */
+  staticToken?: string;
+  /** Base URL used in service catalogs and version links. */
+  publicBase?: string;
+  logger?: boolean;
+}
+
+export interface Violation {
+  op: string;
+  token?: string;
+  kind: 'request' | 'response';
+  status?: number;
+  errors: string[];
+}
+
+export function buildMock(opts: MockOptions = {}): FastifyInstance {
+  const contracts = new Contracts();
+  const sessions = new Map<string, Session>();
+  const calls = new Map<string, number>();
+  const violations: Violation[] = [];
+  let tokenCounter = 0;
+
+  const newSession = (scenario: string, token?: string) => {
+    const t = token ?? `mock-token-${String(++tokenCounter).padStart(4, '0')}-${Math.random().toString(36).slice(2, 10)}`;
+    const s = new Session(t, scenario);
+    seed(s, scenario);
+    sessions.set(t, s);
+    return s;
+  };
+  if (opts.staticToken) newSession('default', opts.staticToken);
+
+  const handlers: Record<ApiName, Record<string, Handler>> = {
+    network: networkHandlers,
+    lb: lbHandlers,
+    identity: identityHandlers({
+      login: (u, p) => (u && p && p !== 'wrong' ? newSession('default').token : null),
+      valid: (t) => sessions.has(t),
+      publicBase: opts.publicBase ?? 'http://localhost:9000',
+    }),
+  };
+
+  const app = Fastify({ logger: opts.logger ?? false });
+  app.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => {
+    const text = String(body);
+    if (!text) return done(null, undefined);
+    try {
+      done(null, JSON.parse(text));
+    } catch {
+      const err = new HttpError(400, 'Request body is not valid JSON');
+      done(err as Error, undefined);
+    }
+  });
+
+  const sendError = (reply: FastifyReply, status: number, message: string) =>
+    reply.code(status).send({ error: { message, code: status, title: TITLES[status] ?? 'Error' } });
+
+  const apiRoute = (api: ApiName) => async (req: FastifyRequest, reply: FastifyReply) => {
+    const rest = (req.params as { '*': string })['*'] ?? '';
+    // the provider drops the first path segment (the version) without checking it
+    const path = '/' + rest.split('/').slice(1).join('/');
+    const query = Object.fromEntries(Object.entries((req.query as Record<string, string | string[]>) ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
+    const m = contracts.match(api, req.method, path);
+    if (!m) {
+      if (contracts.pathExists(api, path)) return sendError(reply, 405, `Method ${req.method} is not allowed on ${path}`);
+      return sendError(reply, 404, `Incorrect path: ${path}`);
+    }
+    const { op, params } = m;
+    const key = `${api}:${op.operationId}`;
+    calls.set(key, (calls.get(key) ?? 0) + 1);
+
+    let session: Session | undefined;
+    const token = req.headers['x-auth-token'];
+    if (op.secured) {
+      session = typeof token === 'string' ? sessions.get(token) : undefined;
+      if (!session) return sendError(reply, 403, 'Invalid or missing token');
+    } else if (typeof token === 'string') {
+      session = sessions.get(token);
+    }
+    // octavia-port = 0: the real provider does not listen at all
+    if (api === 'lb' && session && !session.lbEnabled) return reply.code(503).send('load balancer API disabled');
+
+    const reqErrors = contracts.validateRequest(op, req.body ?? {});
+    if (op.requestSchema && reqErrors.length) {
+      violations.push({ op: key, token: typeof token === 'string' ? token : undefined, kind: 'request', errors: reqErrors });
+      return sendError(reply, 400, `Contract violation in request of ${op.operationId}: ${reqErrors.join('; ')}`);
+    }
+
+    let status: number;
+    let body: unknown;
+    const fault = session?.takeFault(key);
+    if (fault) {
+      status = fault.status;
+      body = { error: { message: fault.message, code: fault.status, title: TITLES[fault.status] ?? 'Error' } };
+    } else {
+      try {
+        const h = handlers[api][op.operationId];
+        if (!h) throw new HttpError(501, `${op.operationId} is not implemented by the mock yet`);
+        const res = h(session ?? new Session('anonymous', 'empty'), { params, query, body: req.body ?? {} });
+        status = res.status;
+        body = res.body;
+      } catch (e) {
+        status = e instanceof HttpError ? e.status : 500;
+        const message = e instanceof Error ? e.message : String(e);
+        body = { error: { message, code: status, title: TITLES[status] ?? 'Error' } };
+        if (!(e instanceof HttpError)) app.log.error(e);
+      }
+    }
+    const resErrors = status === 501 ? [] : contracts.validateResponse(op, status, body);
+    if (resErrors.length) violations.push({ op: key, token: typeof token === 'string' ? token : undefined, kind: 'response', status, errors: resErrors });
+    reply.code(status);
+    if (body === undefined) return reply.send();
+    return reply.send(body);
+  };
+
+  for (const api of ['network', 'identity', 'lb'] as ApiName[]) {
+    app.all(`/${api}`, async (_req, reply) => sendError(reply, 404, 'Incorrect path'));
+    app.all(`/${api}/*`, apiRoute(api));
+  }
+
+  app.get('/engine/ovirt-engine/api/vms', async (req, reply) => {
+    const auth = String(req.headers.authorization ?? '');
+    const s = sessions.get(auth.replace(/^Bearer\s+/i, ''));
+    if (!s) return reply.code(401).send({ detail: 'Unauthorized' });
+    calls.set('engine:listVms', (calls.get('engine:listVms') ?? 0) + 1);
+    return engineVms(s);
+  });
+
+  // ---- test control
+  app.post('/__mock/sessions', async (req) => {
+    const scenario = ((req.body as { scenario?: string }) ?? {}).scenario ?? 'default';
+    if (!(SCENARIOS as readonly string[]).includes(scenario)) throw new Error(`unknown scenario ${scenario}`);
+    return { token: newSession(scenario).token };
+  });
+  app.post('/__mock/sessions/:token/faults', async (req, reply) => {
+    const s = sessions.get((req.params as { token: string }).token);
+    if (!s) return reply.code(404).send({ error: 'no session' });
+    const b = req.body as { op: string; status?: number; message?: string; times?: number };
+    s.faults.push({ op: b.op, status: b.status ?? 500, message: b.message ?? 'Injected failure', times: b.times ?? 1 });
+    return { ok: true };
+  });
+  app.get('/__mock/sessions/:token/state', async (req, reply) => {
+    const s = sessions.get((req.params as { token: string }).token);
+    if (!s) return reply.code(404).send({ error: 'no session' });
+    const dump = (m: Map<string, unknown>) => [...m.values()];
+    return { networks: dump(s.networks), subnets: dump(s.subnets), ports: dump(s.ports), routers: dump(s.routers), floatingips: dump(s.floatingips), vms: dump(s.vms) };
+  });
+  app.get('/__mock/calls', async () => ({
+    calls: Object.fromEntries([...calls.entries()].sort()),
+    violations,
+    operations: contracts.operationIds(),
+  }));
+  app.delete('/__mock/calls', async () => {
+    calls.clear();
+    violations.length = 0;
+    return { ok: true };
+  });
+  app.get('/__mock/healthz', async () => ({ ok: true }));
+
+  return app;
+}

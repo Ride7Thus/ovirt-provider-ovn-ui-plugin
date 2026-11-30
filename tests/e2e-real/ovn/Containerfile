@@ -1,0 +1,10 @@
+# OVN central for the e2e-real suite: NB and SB databases + northd, no
+# ovs-vswitchd and no kernel modules (the UI only needs the northbound side).
+FROM quay.io/centos/centos:stream9
+RUN dnf -y install centos-release-nfv-openvswitch \
+ && dnf -y install ovn24.03-central openvswitch3.3 \
+ && dnf clean all
+COPY entrypoint.sh /entrypoint.sh
+EXPOSE 6641 6642
+HEALTHCHECK --interval=5s --timeout=3s CMD ovn-nbctl --timeout=2 show >/dev/null
+ENTRYPOINT ["/bin/bash", "/entrypoint.sh"]

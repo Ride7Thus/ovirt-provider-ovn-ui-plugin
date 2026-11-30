@@ -1,0 +1,55 @@
+# make e2e-real: OVN central + ovirt-provider-ovn (from $PROVIDER_SRC) + the
+# Playwright runner (dev image) with contract proxy, BFF and fake WebAdmin.
+name: ovn-ui-e2e-real
+services:
+  ovn:
+    build:
+      context: ./ovn
+      dockerfile: Containerfile
+    image: localhost/ovn-ui-e2e-ovn
+    healthcheck:
+      test: ["CMD", "ovn-nbctl", "--timeout=2", "show"]
+      interval: 3s
+      retries: 20
+
+  provider:
+    build:
+      context: ./provider
+      dockerfile: Containerfile
+    image: localhost/ovn-ui-e2e-provider
+    volumes:
+      - ${PROVIDER_SRC:-../../../ovirt-provider-ovn}:/src:ro
+    depends_on:
+      ovn:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 9696), 2)"]
+      interval: 3s
+      retries: 20
+
+  e2e:
+    image: ${DEV_IMAGE:-localhost/ovirt-provider-ovn-ui-dev:1.65.1}
+    working_dir: /work
+    environment:
+      PROVIDER_NETWORK: http://provider:9696
+      PROVIDER_IDENTITY: http://provider:35357
+      PROVIDER_LB: http://provider:9876
+      CI: "1"
+    volumes:
+      - ../..:/work:z
+      - node-modules:/work/node_modules
+      - node-modules-shared:/work/packages/shared/node_modules
+      - node-modules-mock-provider:/work/packages/mock-provider/node_modules
+      - node-modules-bff:/work/packages/bff/node_modules
+      - node-modules-ui:/work/packages/ui/node_modules
+    command: sh -c "npm run build >/dev/null && npx playwright test -c tests/e2e-real/playwright.config.ts"
+    depends_on:
+      provider:
+        condition: service_healthy
+
+volumes:
+  node-modules: { external: true, name: ovirt-provider-ovn-ui-node-modules }
+  node-modules-shared: { external: true, name: ovirt-provider-ovn-ui-node-modules-shared }
+  node-modules-mock-provider: { external: true, name: ovirt-provider-ovn-ui-node-modules-mock-provider }
+  node-modules-bff: { external: true, name: ovirt-provider-ovn-ui-node-modules-bff }
+  node-modules-ui: { external: true, name: ovirt-provider-ovn-ui-node-modules-ui }

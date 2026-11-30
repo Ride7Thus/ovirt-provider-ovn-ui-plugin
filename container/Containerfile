@@ -1,0 +1,39 @@
+# Production image of the OVN UI: the SPA and the BFF (one bundled file).
+# Runs on the engine host as the quadlet unit ovirt-provider-ovn-ui.
+
+# ---- build
+FROM docker.io/library/node:22-bookworm AS build
+WORKDIR /src
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json packages/shared/
+COPY packages/mock-provider/package.json packages/mock-provider/
+COPY packages/bff/package.json packages/bff/
+COPY packages/ui/package.json packages/ui/
+RUN npm ci --no-audit --no-fund
+COPY tsconfig.base.json ./
+COPY contracts contracts
+COPY packages packages
+ARG APP_VERSION=0.0.0
+RUN npm -w @ovn-ui/ui run build && npm -w @ovn-ui/bff run build
+
+# ---- runtime
+FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:latest
+ARG APP_VERSION=0.0.0
+LABEL name="ovirt-provider-ovn-ui" \
+      version="${APP_VERSION}" \
+      summary="Web UI for ovirt-provider-ovn (oVirt WebAdmin: Network -> OVN)" \
+      org.opencontainers.image.source="https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin" \
+      io.containers.autoupdate="registry"
+WORKDIR /opt/ovirt-provider-ovn-ui
+COPY --from=build /src/packages/bff/dist/server.js ./server.js
+COPY --from=build /src/packages/ui/dist ./static
+ENV NODE_ENV=production \
+    APP_VERSION=${APP_VERSION} \
+    STATIC_DIR=/opt/ovirt-provider-ovn-ui/static \
+    BFF_HOST=0.0.0.0 \
+    BFF_PORT=8080
+USER 1001
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+  CMD curl -fsS "http://127.0.0.1:${BFF_PORT}/healthz" || exit 1
+CMD ["node", "server.js"]

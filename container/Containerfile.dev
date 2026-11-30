@@ -1,0 +1,22 @@
+# Development and test image: Node + Playwright browsers + build tools.
+# Everything (npm, vite, vitest, playwright) runs inside this image; nothing
+# is installed on the host. The repository is bind-mounted at /work and
+# node_modules lives in a named volume.
+FROM docker.io/library/node:22-bookworm
+
+ARG PLAYWRIGHT_VERSION=1.65.1
+
+ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright \
+    NPM_CONFIG_UPDATE_NOTIFIER=false \
+    NPM_CONFIG_FUND=false \
+    CI=1
+
+# Chromium with its system dependencies, pinned to the @playwright/test
+# version of package.json (the Makefile passes it in).
+RUN npx -y playwright@${PLAYWRIGHT_VERSION} install --with-deps chromium \
+ && apt-get update \
+ && apt-get install -y --no-install-recommends fonts-dejavu-core fontconfig jq \
+ && rm -rf /var/lib/apt/lists/* \
+ && chmod -R a+rX /ms-playwright
+
+WORKDIR /work
