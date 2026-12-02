@@ -24,7 +24,16 @@ the provider (Networking, Identity, Load Balancer APIs) and the engine
   come only from the generated `packages/shared/src/gen` (via
   `packages/shared/src/types.ts`). After the provider changes:
   `make contracts-sync`.
-- Commit or push only when asked. Work on `feature/ovn-ui`, not on `main`.
+- Commit or push only when asked. Work on a feature branch (`feature/...`,
+  `fix/...`) and merge into `main` through a pull request.
+
+## Versions
+
+The version lives in `package.json` (RPMs, image tag and the dashboard take
+it from there). Releases are git tags `v<version>` with a GitHub release.
+
+- `0.X.Y` -> `0.X.(Y+1)`: fixes and minor changes.
+- `0.X.Y` -> `0.(X+1).0`: new functionality.
 
 ## Checks
 
