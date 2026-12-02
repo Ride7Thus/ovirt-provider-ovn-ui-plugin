@@ -19,7 +19,7 @@ async function call(api: string, method: string, path: string, body?: unknown): 
   return text ? JSON.parse(text) : undefined;
 }
 
-const vm = (name: string) => VMS.find((v) => v.name === name)!.id;
+const vnic = (name: string) => VMS.find((v) => v.name === name)!.nic;
 
 export default async function seed() {
   const existing = (await call('network', 'GET', '/networks')).networks;
@@ -62,7 +62,7 @@ export default async function seed() {
   };
   const port = async (network_id: string, vmName: string, extra: object = {}) =>
     withAddress(
-      (await call('network', 'POST', '/ports', { port: { network_id, name: 'nic1', device_id: vm(vmName), device_owner: 'oVirt', admin_state_up: true, ...extra } })).port.id,
+      (await call('network', 'POST', '/ports', { port: { network_id, name: 'nic1', device_id: vnic(vmName), device_owner: 'oVirt', admin_state_up: true, ...extra } })).port.id,
     );
   const web01 = await port(web.id, 'web-01', { security_groups: [sg.id] });
   const web02 = await port(web.id, 'web-02', { security_groups: [sg.id] });

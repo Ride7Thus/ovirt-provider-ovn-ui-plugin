@@ -100,7 +100,7 @@ test.describe('Ports', () => {
     await shot(page, S, '12-details-service-port');
   });
 
-  test('resize a column, kept after reload, double click resets', async ({ page, openApp }) => {
+  test('resize a column, kept after reload, double click resets', { tag: '@browsers' }, async ({ page, openApp }) => {
     await openApp('/ports');
     const list = page.getByTestId('list-ports');
     const th = list.locator('thead th').filter({ hasText: 'Name' }).first();

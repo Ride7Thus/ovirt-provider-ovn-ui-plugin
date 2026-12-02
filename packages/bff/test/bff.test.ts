@@ -49,8 +49,16 @@ describe('bff', () => {
   it('maps engine VMs', async () => {
     const r = await bff.inject({ method: 'GET', url: '/api/engine/vms', headers: { 'x-auth-token': 'tok' } });
     expect(r.statusCode).toBe(200);
-    const vm = r.json().vms.find((v: { name: string }) => v.name === 'web-01');
-    expect(vm).toMatchObject({ status: 'up', cluster: 'Production' });
+    const vms = r.json().vms as { name: string; nics: string[] }[];
+    expect(vms.find((v) => v.name === 'web-01')).toMatchObject({ status: 'up', cluster: 'Production', nics: [expect.any(String)] });
+    expect(vms.find((v) => v.name === 'app-01')?.nics).toHaveLength(2);
+  });
+  it('maps ports of the engine (device_id = vNIC id) to their VM', async () => {
+    const ports = (await bff.inject({ method: 'GET', url: '/api/network/ports', headers: { 'x-auth-token': 'tok' } })).json().ports as { device_id?: string; device_owner?: string }[];
+    const vms = (await bff.inject({ method: 'GET', url: '/api/engine/vms', headers: { 'x-auth-token': 'tok' } })).json().vms as { id: string; nics: string[] }[];
+    const engine = ports.filter((p) => p.device_owner === 'oVirt');
+    expect(engine.length).toBeGreaterThan(0);
+    for (const p of engine) expect(vms.some((v) => v.nics.includes(p.device_id!))).toBe(true);
   });
   it('reports capabilities', async () => {
     const r = await bff.inject({ method: 'GET', url: '/api/capabilities' });

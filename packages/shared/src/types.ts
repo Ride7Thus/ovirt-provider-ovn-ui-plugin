@@ -77,6 +77,8 @@ export interface EngineVm {
   status: string;
   cluster?: string;
   host?: string;
+  /** ids of the VM's vNICs: the engine creates provider ports with device_id = vNIC id */
+  nics?: string[];
 }
 
 /** GET /api/capabilities of the BFF. */

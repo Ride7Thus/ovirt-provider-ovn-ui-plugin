@@ -7,8 +7,9 @@
 //   /network/<ver>/...  -> $PROVIDER_NETWORK   (http://provider:9696)
 //   /identity/<ver>/... -> $PROVIDER_IDENTITY  (http://provider:35357)
 //   /lb/<ver>/...       -> $PROVIDER_LB        (http://provider:9876)
-//   /engine/ovirt-engine/api/{vms,clusters,hosts} -> static VMs (the ids the seed uses),
-//                       answered like the engine without ?follow (clusters and hosts by id)
+//   /engine/ovirt-engine/api/{vms,vms/:id/nics,clusters,hosts} -> static VMs and
+//                       their vNICs (the ids the seed uses), answered like the
+//                       engine without ?follow (clusters and hosts by id)
 //   /__mock/...         the control API of the mock, as far as the fixtures use it
 import Fastify from 'fastify';
 import { request } from 'undici';
@@ -106,6 +107,11 @@ const hostIds = ids(VMS.map((v) => v.host));
 app.get('/engine/ovirt-engine/api/vms', async () => ({
   vm: VMS.map((v) => ({ id: v.id, name: v.name, status: v.status, cluster: { id: clusterIds.get(v.cluster) }, host: { id: hostIds.get(v.host) } })),
 }));
+app.get('/engine/ovirt-engine/api/vms/:id/nics', async (req, reply) => {
+  const vm = VMS.find((v) => v.id === (req.params as { id: string }).id);
+  if (!vm) return reply.code(404).send({ detail: 'Entity not found' });
+  return { nic: [{ id: vm.nic, name: 'nic1' }] };
+});
 app.get('/engine/ovirt-engine/api/clusters', async () => ({ cluster: [...clusterIds].map(([name, id]) => ({ id, name })) }));
 app.get('/engine/ovirt-engine/api/hosts', async () => ({ host: [...hostIds].map(([name, id]) => ({ id, name })) }));
 

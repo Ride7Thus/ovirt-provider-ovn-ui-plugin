@@ -1,11 +1,14 @@
 // Playwright against the mock provider; ports are those inside the dev
-// container. screenshots/ is both the review gallery and the visual baseline.
+// container. screenshots/ is both the review gallery and the visual baseline
+// (taken with Chromium). PW_BROWSER=firefox|webkit runs the tests in another
+// browser; its screenshots differ, so compare them only with --grep.
 import { defineConfig, devices } from '@playwright/test';
 
 export const MOCK_PORT = 9000;
 export const BFF_PORT = 8099;
 export const HARNESS_PORT = 8080;
 const MOCK = `http://127.0.0.1:${MOCK_PORT}`;
+const BROWSER = { chromium: 'Desktop Chrome', firefox: 'Desktop Firefox', webkit: 'Desktop Safari' }[process.env.PW_BROWSER ?? 'chromium'] ?? 'Desktop Chrome';
 
 export default defineConfig({
   testDir: './specs',
@@ -21,7 +24,7 @@ export default defineConfig({
     toHaveScreenshot: { maxDiffPixelRatio: 0.002, animations: 'disabled', caret: 'hide', scale: 'css' },
   },
   use: {
-    ...devices['Desktop Chrome'],
+    ...devices[BROWSER],
     baseURL: `http://127.0.0.1:${HARNESS_PORT}`,
     viewport: { width: 1600, height: 900 },
     deviceScaleFactor: 1,

@@ -1,6 +1,11 @@
 // WebAdmin-style grid: toolbar (search, actions, refresh), sortable and
 // resizable columns, single row selection (click a row), empty/loading/error
 // states.
+//
+// Sortable headers use PatternFly's sort markup, written out here so that the
+// resize grip sits next to the sort button, not inside it: WebKit gives the
+// events of a button's content to the button. The grips are always visible
+// as column separators.
 import {
   Button,
   EmptyState,
@@ -14,8 +19,8 @@ import {
   ToolbarGroup,
   ToolbarItem,
 } from '@patternfly/react-core';
-import { SearchIcon, SyncAltIcon } from '@patternfly/react-icons';
-import { Table, Tbody, Td, Th, Thead, Tr, type ThProps } from '@patternfly/react-table';
+import { ArrowsAltVIcon, LongArrowAltDownIcon, LongArrowAltUpIcon, SearchIcon, SyncAltIcon } from '@patternfly/react-icons';
+import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useAutoRefresh } from '../app/refresh';
 import { useT } from '../i18n';
@@ -156,16 +161,52 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
     props.onSelect?.(row);
   };
 
-  const sortParams = (c: Column<T>, index: number): ThProps['sort'] | undefined =>
-    c.sort
-      ? {
-          sortBy: { index: props.columns.findIndex((x) => x.key === sort.key), direction: sort.dir },
-          onSort: (_e, _i, dir) => {
-            if (!resizing.current) setSort({ key: c.key, dir });
-          },
-          columnIndex: index,
-        }
-      : undefined;
+  const sortBy = (c: Column<T>) => {
+    if (resizing.current) return;
+    setSort({ key: c.key, dir: sort.key === c.key && sort.dir === 'asc' ? 'desc' : 'asc' });
+  };
+
+  const header = (c: Column<T>, i: number) => {
+    const sorted = !!c.sort && sort.key === c.key;
+    const SortIcon = sorted ? (sort.dir === 'asc' ? LongArrowAltUpIcon : LongArrowAltDownIcon) : ArrowsAltVIcon;
+    const classes = [c.sort && 'pf-v5-c-table__sort', sorted && 'pf-m-selected', resizable(i) && 'ovn-th-resizable'].filter(Boolean).join(' ');
+    return (
+      <Th
+        key={c.key}
+        width={fixed ? undefined : c.width}
+        modifier={c.title ? 'nowrap' : 'fitContent'}
+        style={cols.widths[c.key] ? { width: cols.widths[c.key] } : undefined}
+        className={classes || undefined}
+        aria-sort={sorted ? `${sort.dir}ending` : undefined}
+      >
+        {c.sort ? (
+          <button type="button" className="pf-v5-c-table__button" onClick={() => sortBy(c)}>
+            <div className="pf-v5-c-table__button-content">
+              <span className="pf-v5-c-table__text">{c.title}</span>
+              <span className="pf-v5-c-table__sort-indicator">
+                <SortIcon />
+              </span>
+            </div>
+          </button>
+        ) : (
+          c.title
+        )}
+        {resizable(i) && (
+          <span
+            className="ovn-col-resize"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label={t('common.resizeColumn', { name: c.title })}
+            title={t('common.resizeColumn', { name: c.title })}
+            onPointerDown={(e) => startResize(e, c.key)}
+            onClick={(e) => e.stopPropagation()}
+            onDoubleClick={resetWidths}
+            data-testid={`resize-${c.key}`}
+          />
+        )}
+      </Th>
+    );
+  };
 
   return (
     <div data-testid={`list-${props.id}`}>
@@ -238,32 +279,7 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
             style={fixed ? { minWidth: Object.values(cols.widths).reduce((a, b) => a + b, 0) + 120 } : undefined}
           >
             <Thead>
-              <Tr>
-                {props.columns.map((c, i) => (
-                  <Th
-                    key={c.key}
-                    sort={sortParams(c, i)}
-                    width={fixed ? undefined : c.width}
-                    modifier={c.title ? 'nowrap' : 'fitContent'}
-                    style={cols.widths[c.key] ? { width: cols.widths[c.key] } : undefined}
-                    className={resizable(i) ? 'ovn-th-resizable' : undefined}
-                  >
-                    {c.title}
-                    {resizable(i) && (
-                      <span
-                        className="ovn-col-resize"
-                        role="separator"
-                        aria-orientation="vertical"
-                        aria-label={t('common.resizeColumn', { name: c.title })}
-                        onPointerDown={(e) => startResize(e, c.key)}
-                        onClick={(e) => e.stopPropagation()}
-                        onDoubleClick={resetWidths}
-                        data-testid={`resize-${c.key}`}
-                      />
-                    )}
-                  </Th>
-                ))}
-              </Tr>
+              <Tr>{props.columns.map(header)}</Tr>
             </Thead>
             <Tbody>
               {rows.map((row) => {

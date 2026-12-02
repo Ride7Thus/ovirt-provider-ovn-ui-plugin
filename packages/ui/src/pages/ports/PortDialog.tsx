@@ -1,5 +1,6 @@
-// New / Edit Port. The device is a VM id, '' or a custom device id/owner.
-// Addresses are only rewritten when fixed_ips or the MAC change, so neither
+// New / Edit Port. The device is a VM, none or a custom device id/owner. A
+// port of the engine (device_id = vNIC id) keeps its device_id while its VM
+// stays selected. Addresses are only rewritten when fixed_ips or the MAC change, so neither
 // is sent unchanged.
 import { Alert, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { useMemo, useState } from 'react';
@@ -50,7 +51,7 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       enabled: port?.admin_state_up ?? true,
       portSecurity: port?.port_security_enabled ?? networks.data?.find((n) => n.id === netId)?.port_security_enabled ?? false,
       sgs: port?.security_groups ?? [],
-      device: devId ? (vms.byId.has(devId) ? devId : CUSTOM) : '',
+      device: devId ? (vms.byId.get(devId)?.id ?? CUSTOM) : '',
       deviceId: devId,
       deviceOwner: port?.device_owner ?? '',
       host: port?.['binding:host_id'] ?? '',
@@ -106,7 +107,8 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       };
       if (s.portSecurity) body.security_groups = s.sgs;
       else if (!isNew && port.security_groups.length) body.security_groups = [];
-      const devId = s.device === CUSTOM ? s.deviceId.trim() : s.device;
+      const keepDevice = !!port?.device_id && s.device === vms.byId.get(port.device_id)?.id;
+      const devId = s.device === CUSTOM ? s.deviceId.trim() : keepDevice ? port.device_id! : s.device;
       if (devId || !isNew) body.device_id = devId;
       if (s.deviceOwner.trim() || !isNew) body.device_owner = s.deviceOwner.trim();
       if (s.host.trim() || (!isNew && port['binding:host_id'])) body['binding:host_id'] = s.host.trim();

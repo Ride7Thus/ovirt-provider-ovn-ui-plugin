@@ -3,7 +3,7 @@ import { expect, shot, test } from '../helpers/fixtures';
 const S = '00-plugin-menu';
 
 test.describe('WebAdmin integration: Network -> OVN', () => {
-  test('adds OVN to the Network menu and opens the UI with the SSO token', async ({ page, openWebAdmin }) => {
+  test('adds OVN to the Network menu and opens the UI with the SSO token', { tag: '@browsers' }, async ({ page, openWebAdmin }) => {
     await openWebAdmin();
     expect(await page.evaluate(() => (window as any).__harness.errors)).toEqual([]);
 

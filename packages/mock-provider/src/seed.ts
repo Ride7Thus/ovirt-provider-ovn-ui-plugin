@@ -4,7 +4,8 @@
 // Default: two external (physical) networks, four overlay networks with a
 // subnet and "staging" without one, security groups with rules, three routers,
 // VMs with their NICs (ports as the engine creates them: name = NIC name,
-// device_id = VM id), the port "reserved-vip" without VM, floating IPs and the
+// device_id = vNIC id; the vNIC ids derive from the VM id, so that the other
+// seeded ids stay as they were), the port "reserved-vip" without VM, floating IPs and the
 // load balancers of lb.ts.
 import { networkHandlers as N } from './network';
 import { seedLoadBalancers } from './lb';
@@ -85,13 +86,14 @@ function seedDefault(s: Session) {
   const vm = (name: string, status: 'up' | 'down', cluster: string, nics: [string, string[]][]) => {
     const id = s.uuid();
     const host = status === 'up' ? hosts[s.vms.size % hosts.length] : undefined;
-    s.vms.set(id, { id, name, status, cluster, host });
+    const nicIds = nics.map((_n, i) => `${id.slice(0, 24)}${String(i + 1).padStart(12, '0')}`);
+    s.vms.set(id, { id, name, status, cluster, host, nics: nicIds });
     const ports = nics.map(([networkId, sg], i) =>
       call(s, 'createPort', {
         port: {
           network_id: networkId,
           name: `nic${i + 1}`,
-          device_id: id,
+          device_id: nicIds[i],
           device_owner: 'oVirt',
           admin_state_up: status === 'up',
           ...(sg.length ? { security_groups: sg } : {}),

@@ -45,6 +45,8 @@ export interface EngineVmRec {
   status: 'up' | 'down' | 'paused' | 'migrating';
   cluster: string;
   host?: string;
+  /** vNIC ids: the device_id of the VM's ports, as the engine sets it */
+  nics: string[];
 }
 
 export interface Fault {
@@ -101,6 +103,12 @@ export class Session {
     hex[16] = ((parseInt(hex[16], 16) & 0x3) | 0x8).toString(16);
     const h = hex.join('');
     return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  }
+
+  /** The VM of a port's device_id: a VM id or one of its vNIC ids. */
+  vmOf(deviceId: string | null | undefined): EngineVmRec | undefined {
+    if (!deviceId) return undefined;
+    return this.vms.get(deviceId) ?? [...this.vms.values()].find((v) => v.nics.includes(deviceId));
   }
 
   mac(): string {

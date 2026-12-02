@@ -6,8 +6,8 @@
 //      floating IP ┄┄ VM / LB VIP     └── load balancer ┄┄ members (VMs)
 //
 // A network is "external" when it is physical or used as a router gateway or
-// floating IP network, otherwise a switch. NICs of one VM (device_id) form one
-// node; ports without VM get their own. LB members are linked to the VM/port
+// floating IP network, otherwise a switch. NICs of one VM form one node (a
+// port's device_id is the VM id or, for ports of the engine, a vNIC id); ports without VM get their own. LB members are linked to the VM/port
 // that has their address. A floating IP is a node between its target and its
 // external network.
 import type { EngineVm, FloatingIp, LoadBalancer, Network, Port, Router, Subnet } from './types';
@@ -86,7 +86,7 @@ export function buildTopology(input: TopologyInput): Topology {
     if (nodes.has(e.source) && nodes.has(e.target)) edges.set(e.id, e);
   };
   const subnetByNet = new Map(input.subnets.map((s) => [s.network_id, s]));
-  const vms = new Map((input.vms ?? []).map((v) => [v.id, v]));
+  const vms = new Map((input.vms ?? []).flatMap((v) => [v.id, ...(v.nics ?? [])].map((id) => [id, v] as const)));
   const gatewayNets = new Set(input.routers.map((r) => r.external_gateway_info?.network_id).filter(Boolean) as string[]);
   const fipNets = new Set(input.floatingips.map((f) => f.floating_network_id));
 
@@ -145,7 +145,8 @@ export function buildTopology(input: TopologyInput): Topology {
     const ip = p.fixed_ips[0]?.ip_address ?? undefined;
     let id: string;
     if (p.device_id && (vm || p.device_owner === 'oVirt')) {
-      id = nodeId.vm(p.device_id);
+      const vmId = vm?.id ?? p.device_id;
+      id = nodeId.vm(vmId);
       const existing = nodes.get(id);
       if (existing) existing.search += ` ${ip ?? ''} ${p.mac_address ?? ''}`;
       else {
@@ -155,7 +156,7 @@ export function buildTopology(input: TopologyInput): Topology {
           label: vm?.name ?? p.device_id.slice(0, 8),
           sub: vm?.status,
           state: vm ? (vm.status === 'up' ? 'up' : vm.status === 'down' ? 'down' : 'warn') : 'unknown',
-          ref: p.device_id,
+          ref: vmId,
           search: [vm?.name, p.device_id, ip, p.mac_address].filter(Boolean).join(' '),
         });
       }

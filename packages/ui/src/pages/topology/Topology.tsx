@@ -106,7 +106,7 @@ function NodeDetails({ node, r, topo }: { node: TopoNode; r: Resources; topo: To
     );
   }
   if (node.kind === 'vm' || node.kind === 'port') {
-    const ports = (r.ports ?? []).filter((p) => (node.kind === 'vm' ? p.device_id === node.ref : p.id === node.ref));
+    const ports = (r.ports ?? []).filter((p) => (node.kind === 'vm' ? (r.vms.get(p.device_id ?? '')?.id ?? p.device_id) === node.ref : p.id === node.ref));
     const vm = r.vms.get(node.ref);
     const fips = fipsOf(ports.map((p) => p.id));
     return (
