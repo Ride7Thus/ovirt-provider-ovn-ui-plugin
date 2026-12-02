@@ -1,3 +1,5 @@
+// Floating IP dialogs: allocate, associate/disassociate, edit the description.
+// Editing leaves port_id out, so the association stays as it is.
 import { Alert, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import { cidrContains, parseCidr, type FloatingIp } from '@ovn-ui/shared';
@@ -119,7 +121,6 @@ export function EditFipDialog({ fip, onClose }: { fip: FloatingIp; onClose: () =
   const api = useApi();
   const [description, setDescription] = useState(fip.description);
   const save = useApiMutation(
-    // port_id is left out: the association stays as it is
     async () => (await api.network.PUT('/floatingips/{floatingip_id}', { params: { path: { floatingip_id: fip.id } }, body: { floatingip: { description: description.trim() } } })).data!.floatingip,
     { invalidate: [keys.floatingips], success: (_a, f) => t('common.updated', { kind: t('kind.fip'), name: f.floating_ip_address }) },
   );

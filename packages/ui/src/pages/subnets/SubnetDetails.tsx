@@ -10,6 +10,7 @@ import { portColumns, portSearchText } from '../ports/portColumns';
 import { usePortContext } from '../ports/usePortContext';
 import { RemoveSubnetDialog, subnetUsage, useSubnetRouter } from './Subnets';
 import { SubnetDialog } from './SubnetDialog';
+import { NetworkTopology } from '../topology/ScopedTopology';
 
 export function SubnetDetails() {
   const { t } = useT();
@@ -88,6 +89,7 @@ export function SubnetDetails() {
                     />
                   ),
                 },
+                { key: 'topology', title: t('nav.topology'), content: <NetworkTopology networkId={s.network_id} /> },
               ]
             : []
         }

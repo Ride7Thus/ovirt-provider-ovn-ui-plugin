@@ -1,3 +1,5 @@
+// New / Edit Network. The provider fields of a physical network are sent on
+// every update: left out, the provider removes the localnet port.
 import { Checkbox, FormGroup, FormSection, FormSelect, FormSelectOption, NumberInput, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { Network, NetworkCreate, NetworkUpdate } from '@ovn-ui/shared';
@@ -56,7 +58,6 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
       const body: NetworkUpdate = { name: s.name.trim(), port_security_enabled: s.portSecurity };
       if (s.mtu) body.mtu = Number(s.mtu);
       if (s.physical) {
-        // the provider removes the localnet port when these are left out on update
         body['provider:network_type'] = s.type;
         body['provider:physical_network'] = s.physnet.trim();
         if (s.type === 'vlan') body['provider:segmentation_id'] = vlanNum;

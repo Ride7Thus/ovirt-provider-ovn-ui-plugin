@@ -50,7 +50,7 @@ test.describe('Floating IPs', () => {
     await selectRow(page, 'floating-ips', '203.0.113.99');
     await page.getByTestId('action-associate').click();
     const d = dialog(page, 'fip-associate');
-    await expect(d.locator('#fip-port option', { hasText: 'web-01' })).toHaveCount(0); // already has one
+    await expect(d.locator('#fip-port option', { hasText: 'web-01' })).toHaveCount(0);
     await selectByText(d.locator('#fip-port'), 'web-04');
     await shot(page, S, '06-associate-dialog');
     await d.getByTestId('dialog-ok').click();

@@ -24,7 +24,7 @@ test.describe('Ports', () => {
     await expect(page.getByTestId('action-edit')).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('action-remove').hover();
     await expect(page.getByRole('tooltip')).toContainText('Managed by the provider');
-    await shot(page, S, '03-service-port-selected', { fullPage: false });
+    await shot(page, S, '03-service-port-selected', { fullPage: false, hover: page.getByTestId('action-remove') });
   });
 
   test('create a port for a VM with a static IP', async ({ page, openApp }) => {
@@ -98,5 +98,28 @@ test.describe('Ports', () => {
     await expect(page.getByText('This port is managed by the provider')).toBeVisible();
     await expect(page.getByTestId('action-edit')).toHaveCount(0);
     await shot(page, S, '12-details-service-port');
+  });
+
+  test('resize a column, kept after reload, double click resets', async ({ page, openApp }) => {
+    await openApp('/ports');
+    const list = page.getByTestId('list-ports');
+    const th = list.locator('thead th').filter({ hasText: 'Name' }).first();
+    const before = (await th.boundingBox())!.width;
+    const sortBefore = await th.getAttribute('aria-sort');
+    const grip = list.getByTestId('resize-name');
+    const g = (await grip.boundingBox())!;
+    await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(g.x + g.width / 2 + 120, g.y + g.height / 2, { steps: 5 });
+    await page.mouse.up();
+    const after = (await th.boundingBox())!.width;
+    expect(after).toBeGreaterThan(before + 100);
+    expect(await th.getAttribute('aria-sort')).toBe(sortBefore);
+    await shot(page, S, '13-columns-resized');
+
+    await page.reload();
+    await expect(list.locator('thead th').filter({ hasText: 'Name' }).first()).toHaveJSProperty('offsetWidth', Math.round(after));
+    await list.getByTestId('resize-name').dblclick();
+    await expect.poll(async () => (await th.boundingBox())!.width).toBeLessThan(after - 50);
   });
 });

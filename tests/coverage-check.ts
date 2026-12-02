@@ -1,6 +1,7 @@
 // Which operations of contracts/*.yaml did the e2e suite call?
 // Reads tests/e2e/.calls/calls.json (written by the global teardown) and
 // writes tests/e2e/COVERAGE.md. With --strict, fails unless all are covered.
+// EXCLUDED lists the operations the UI deliberately does not use.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +16,6 @@ const log = JSON.parse(readFileSync(callsFile, 'utf8')) as {
   calls: Record<string, number>;
   operations: { api: string; operationId: string; method: string; path: string }[];
 };
-// Operations the UI deliberately does not use (product decisions).
 const EXCLUDED: Record<string, string> = {
   'identity:listTenants': 'the provider always has exactly one tenant',
   'network:getTechDump': 'debug dump is not exposed in the UI',

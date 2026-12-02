@@ -1,4 +1,5 @@
-// Node glyphs as SVG data URIs (cytoscape background images).
+// Node glyphs as SVG data URIs (cytoscape background images) and the graph
+// stylesheet. Addresses on edges show only when zoomed in enough to read them.
 const svg = (body: string, color: string) =>
   'data:image/svg+xml;utf8,' +
   encodeURIComponent(
@@ -81,7 +82,6 @@ export const STYLE = [
       'line-color': '#b0b0b0',
       label: 'data(label)',
       'font-size': 9,
-      // addresses on edges only when zoomed in enough to read them
       'min-zoomed-font-size': 9,
       'font-family': 'DejaVu Sans Mono, Menlo, monospace',
       color: '#4d5258',
@@ -100,7 +100,6 @@ export const STYLE = [
   { selector: 'edge[kind="member"][state="down"]', style: { 'line-color': '#cc0000', 'target-arrow-color': '#cc0000' } },
   { selector: 'edge[kind="fip-network"]', style: { width: 1.2, 'line-style': 'dashed', 'line-color': '#008a9a' } },
   { selector: 'edge[kind="fip-target"]', style: { width: 1.5, 'line-color': '#008a9a' } },
-  // interaction
   { selector: '.faded', style: { opacity: 0.15 } },
   { selector: '.hl', style: { opacity: 1 } },
   { selector: 'edge.hl', style: { width: 3.5 } },

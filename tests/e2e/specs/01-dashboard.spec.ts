@@ -14,6 +14,8 @@ test.describe('Dashboard', () => {
     await expect(warnings).toContainText('Network staging has no subnet');
     await expect(page.getByTestId('card-lb-status')).toContainText('DEGRADED');
     await expect(page.getByTestId('card-ip-usage')).toContainText('web-subnet');
+    await expect(page.getByTestId('app-version')).toContainText('OVN UI version0.1.0-test');
+    await expect(page.getByTestId('app-version')).toContainText('Build1a2b3c4, 2026-11-29 10:00 UTC');
     await expect(page.getByTestId('topology-canvas')).toHaveAttribute('data-ready', 'true');
     await shot(page, S, '01-overview');
   });

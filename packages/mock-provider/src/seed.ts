@@ -1,5 +1,11 @@
 // Seed scenarios. Built through the same handlers the API uses, so the
 // seeded state obeys the same rules as anything the UI creates.
+//
+// Default: two external (physical) networks, four overlay networks with a
+// subnet and "staging" without one, security groups with rules, three routers,
+// VMs with their NICs (ports as the engine creates them: name = NIC name,
+// device_id = VM id), the port "reserved-vip" without VM, floating IPs and the
+// load balancers of lb.ts.
 import { networkHandlers as N } from './network';
 import { seedLoadBalancers } from './lb';
 import type { Session } from './state';
@@ -30,13 +36,11 @@ function subnet(s: Session, network_id: string, name: string, cidr: string, gate
 }
 
 function seedDefault(s: Session) {
-  // External (physical) networks
   const ext1 = net(s, 'external-flat', { 'provider:network_type': 'flat', 'provider:physical_network': 'physnet-ext', mtu: 1500 });
   const ext1s = subnet(s, ext1.id, 'external-flat-subnet', '203.0.113.0/24', '203.0.113.1', { dns_nameservers: ['203.0.113.53'] });
   const ext2 = net(s, 'public-vlan100', { 'provider:network_type': 'vlan', 'provider:physical_network': 'physnet-dc', 'provider:segmentation_id': 100, mtu: 1500 });
   const ext2s = subnet(s, ext2.id, 'public-vlan100-subnet', '198.51.100.0/24', '198.51.100.1');
 
-  // Tenant overlay networks
   const web = net(s, 'web-tier', { port_security_enabled: true });
   const webS = subnet(s, web.id, 'web-subnet', '10.10.1.0/24', '10.10.1.1', { dns_nameservers: ['10.10.0.53', '1.1.1.1'] });
   const app = net(s, 'app-tier', { port_security_enabled: true });
@@ -45,9 +49,8 @@ function seedDefault(s: Session) {
   const dbS = subnet(s, db.id, 'db-subnet', '10.10.3.0/24', '10.10.3.1');
   const lab = net(s, 'dev-lab');
   const labS = subnet(s, lab.id, 'dev-lab-v6', 'fd00:5::/64', 'fd00:5::1', { ipv6_address_mode: 'dhcpv6-stateless' });
-  net(s, 'staging'); // no subnet yet
+  net(s, 'staging');
 
-  // Security groups
   const sgs = [...s.securityGroups.values()];
   const sgWeb = call(s, 'createSecurityGroup', { security_group: { name: 'web-sg', description: 'HTTP/HTTPS and SSH from anywhere' } }).security_group;
   const sgApp = call(s, 'createSecurityGroup', { security_group: { name: 'app-sg', description: 'App port from the web tier' } }).security_group;
@@ -62,7 +65,6 @@ function seedDefault(s: Session) {
   rule(sgDb.id, { protocol: 'tcp', port_range_min: 5432, port_range_max: 5432, ethertype: 'IPv6', remote_ip_prefix: 'fd00:5::/64', description: 'PostgreSQL from the lab' });
   void sgs;
 
-  // Routers
   const edge = call(s, 'createRouter', {
     router: { name: 'edge-router', external_gateway_info: { network_id: ext1.id, enable_snat: true, external_fixed_ips: [{ subnet_id: ext1s.id, ip_address: '203.0.113.10' }] } },
   }).router;
@@ -79,7 +81,6 @@ function seedDefault(s: Session) {
   const labR = call(s, 'createRouter', { router: { name: 'lab-router', admin_state_up: false } }).router;
   call(s, 'addRouterInterface', { subnet_id: labS.id }, { router_id: labR.id });
 
-  // VMs and their NICs (ports created by the engine: name = NIC name, device_id = VM id)
   const hosts = ['host-01.lab.local', 'host-02.lab.local', 'host-03.lab.local'];
   const vm = (name: string, status: 'up' | 'down', cluster: string, nics: [string, string[]][]) => {
     const id = s.uuid();
@@ -112,10 +113,8 @@ function seedDefault(s: Session) {
   vm('lab-01', 'up', 'Lab', [[lab.id, []]]);
   vm('lab-02', 'down', 'Lab', [[lab.id, []]]);
   const bastion = vm('bastion', 'up', 'Production', [[web.id, [sgWeb.id]]]);
-  // a port without a VM yet
   call(s, 'createPort', { port: { network_id: app.id, name: 'reserved-vip', fixed_ips: [{ ip_address: '10.10.2.250' }] } });
 
-  // Floating IPs
   const fip = (network: string, port_id: string | null, description: string, floating_ip_address?: string) =>
     call(s, 'createFloatingIp', { floatingip: { floating_network_id: network, description, ...(port_id ? { port_id } : {}), ...(floating_ip_address ? { floating_ip_address } : {}) } });
   if (s.gatewayChassis) {

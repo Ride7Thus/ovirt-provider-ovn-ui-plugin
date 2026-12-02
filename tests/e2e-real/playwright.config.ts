@@ -1,15 +1,15 @@
-import { defineConfig, devices } from '@playwright/test';
-
 // e2e against a real ovirt-provider-ovn (compose: ovn + provider + this runner).
 // The contract proxy stands in for the mock on :9000, so tests/e2e fixtures
 // work unchanged. The provider is shared state: one worker, unique names.
+// Ids differ on every run: screenshots are written for review, never compared.
+import { defineConfig, devices } from '@playwright/test';
+
 const PROXY = 'http://127.0.0.1:9000';
 
 export default defineConfig({
   testDir: './specs',
   outputDir: '../../test-results-real',
   snapshotPathTemplate: '{testDir}/../../../screenshots-real/{arg}{ext}',
-  // ids differ on every run: screenshots are written for review, never compared
   updateSnapshots: 'all',
   workers: 1,
   fullyParallel: false,
@@ -43,6 +43,8 @@ export default defineConfig({
         `ENGINE_URL=${PROXY}/engine/ovirt-engine`,
         'STATIC_DIR=packages/ui/dist',
         'APP_VERSION=0.1.0-e2e-real',
+        'APP_COMMIT=1a2b3c4',
+        'APP_BUILD_DATE=2026-11-29T10:00:00Z',
         'LOG_LEVEL=warn',
         'node packages/bff/dist/server.js',
       ].join(' '),

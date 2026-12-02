@@ -16,8 +16,14 @@ Docs: [installation](docs/install.md), [architecture](docs/architecture.md),
 [development](docs/development.md), [provider issues](docs/provider-issues.md).
 
 ```sh
-make image rpm      # container image + RPM (dist/rpmbuild/RPMS/)
-dnf install ./ovirt-provider-ovn-ui-plugin-*.noarch.rpm   # on the engine host
+make image rpm      # container image + RPMs (dist/rpmbuild/RPMS/)
+# on the engine host, the package for its container engine:
+dnf install ./ovirt-provider-ovn-ui-plugin-podman-*.noarch.rpm   # or -docker-*.noarch.rpm
 ```
 
 Screenshots of every screen: [`screenshots/index.html`](screenshots/index.html).
+
+## License
+
+GNU General Public License, version 2 or later (GPLv2+), as
+ovirt-provider-ovn. See [LICENSE](LICENSE).

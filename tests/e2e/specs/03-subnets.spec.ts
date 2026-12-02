@@ -89,5 +89,11 @@ test.describe('Subnets', () => {
     await expect(list).toContainText('bastion');
     await expect(list.getByRole('row').nth(1)).toContainText('10.10.1.1');
     await shot(page, S, '10-details-allocations');
+    await page.getByTestId('tab-topology').click();
+    await expect(page.getByTestId('topology-canvas')).toHaveAttribute('data-ready', 'true');
+    const labels = await page.evaluate(() => (window as any).__ovnCy.nodes().map((n: any) => n.data('label')) as string[]);
+    expect(labels).toEqual(expect.arrayContaining(['web-tier', 'edge-router', 'bastion']));
+    expect(labels).not.toContain('db-tier');
+    await shot(page, S, '11-details-topology');
   });
 });

@@ -17,15 +17,15 @@ name=ovirt-provider-ovn-ui-plugin
 top=/work/dist/rpmbuild
 dnf -q -y install rpm-build systemd-rpm-macros tar gzip >/dev/null
 mkdir -p "$top/SOURCES"
-# the source tarball holds what the noarch package installs
+# the source tarball holds what the noarch -podman and -docker packages install
 tar -czf "$top/SOURCES/$name-$version.tar.gz" --transform "s,^,$name-$version/," \
-    plugin packaging README.md docs/install.md
+    plugin packaging LICENSE README.md docs/install.md
 flag=-ba
 [ "$target" = srpm ] && flag=-bs
 rpmbuild $flag --define "_topdir $top" --define "ui_version $version" --define "ui_image $image" \
     packaging/$name.spec
 if [ "$target" = rpm ] && [ -f dist/ovirt-provider-ovn-ui-image.tar ]; then
-    cp dist/ovirt-provider-ovn-ui-image.tar "$top/SOURCES/"
+    cp dist/ovirt-provider-ovn-ui-image.tar LICENSE "$top/SOURCES/"
     rpmbuild -bb --define "_topdir $top" --define "ui_version $version" packaging/ovirt-provider-ovn-ui-image.spec
 fi
 find "$top/RPMS" "$top/SRPMS" -name "*.rpm" 2>/dev/null | sed "s,^/work/,,"

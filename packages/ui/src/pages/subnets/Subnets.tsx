@@ -1,3 +1,5 @@
+// Subnets: list with IP usage and router, details, removal. Usage of huge
+// (IPv6) subnets is shown as 2^n instead of a number that means nothing.
 import { Button, PageSection } from '@patternfly/react-core';
 import { useMemo, useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
@@ -25,7 +27,6 @@ export function SubnetsSection() {
 export function subnetUsage(s: Subnet, ports: Port[] | undefined): { used: number; total: number; totalLabel?: string } {
   const c = parseCidr(s.cidr);
   const usable = c ? usableAddresses(c) : 0n;
-  // IPv6 subnets are huge: show 2^n instead of a number that means nothing
   const huge = c && usable > 1_000_000n;
   const total = huge ? Number.MAX_SAFE_INTEGER : Number(usable);
   const totalLabel = huge ? `2^${(c.version === 6 ? 128 : 32) - c.prefix}` : undefined;

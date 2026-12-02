@@ -1,3 +1,5 @@
+// New / Edit Router. A PUT cannot remove the gateway: clearing it removes the
+// gateway port like an interface.
 import { Checkbox, FormGroup, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { Router, RouterCreate } from '@ovn-ui/shared';
@@ -5,9 +7,8 @@ import { useApi } from '../../app/auth';
 import { keys, useApiMutation } from '../../app/data';
 import { FormModal } from '../../components/Dialogs';
 import { useT } from '../../i18n';
-import { fieldHelp } from '../subnets/SubnetFields';
 import { gatewayBody, gatewayCandidates, gatewayErrors, GatewayFields, gatewayFromInfo, type GatewayState } from './GatewayFields';
-import { putRouter, ROUTER_RENAME_SUPPORTED, routerPut, useRouterInfo } from './routerCtx';
+import { putRouter, routerPut, useRouterInfo } from './routerCtx';
 
 /** Gateway changed compared with the router's current one? */
 export function gatewayChanged(r: Router | undefined, g: GatewayState): boolean {
@@ -43,7 +44,6 @@ export function RouterDialog({ router, onClose }: { router?: Router; onClose: ()
       const body = routerPut(router, { name: name.trim(), admin_state_up: enabled });
       if (change && gw.enabled && subnet) body.external_gateway_info = gatewayBody(gw, subnet);
       const updated = await putRouter(api, router.id, body);
-      // a PUT cannot remove the gateway: the gateway port is removed like an interface
       if (change && !gw.enabled && info?.gatewayPort) {
         await api.network.PUT('/routers/{router_id}/remove_router_interface', { params: { path: { router_id: router.id } }, body: { port_id: info.gatewayPort.id } });
       }
@@ -55,8 +55,7 @@ export function RouterDialog({ router, onClose }: { router?: Router; onClose: ()
   return (
     <FormModal id="router" title={t(isNew ? 'rt.newTitle' : 'rt.editTitle')} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} canSubmit={valid}>
       <FormGroup label={t('common.name')} fieldId="rt-name" isRequired>
-        <TextInput id="rt-name" value={name} onChange={(_e, v) => setName(v)} isRequired isDisabled={!isNew && !ROUTER_RENAME_SUPPORTED} />
-        {!isNew && !ROUTER_RENAME_SUPPORTED && fieldHelp(t('rt.renameUnsupported'))}
+        <TextInput id="rt-name" value={name} onChange={(_e, v) => setName(v)} isRequired />
       </FormGroup>
       <FormGroup fieldId="rt-enabled">
         <Checkbox id="rt-enabled" label={t('rt.enabled')} description={t('rt.enabledHelp')} isChecked={enabled} onChange={(_e, v) => setEnabled(v)} />

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { buildMock } from '../../mock-provider/src/server';
-import { buildApp } from '../src/app';
+import { buildApp, describeError } from '../src/app';
 import { loadConfig } from '../src/config';
 
 let mock: FastifyInstance;
@@ -54,12 +54,23 @@ describe('bff', () => {
   });
   it('reports capabilities', async () => {
     const r = await bff.inject({ method: 'GET', url: '/api/capabilities' });
-    expect(r.json()).toMatchObject({ lb: true, engine: true });
+    expect(r.json()).toMatchObject({ lb: true, engine: true, build: { commit: 'dev', date: '' } });
   });
   it('answers 502 when the provider is down', async () => {
     const down = buildApp(loadConfig({ PROVIDER_NETWORK_URL: 'http://127.0.0.1:1/v2.0', LOG_LEVEL: 'silent' }));
     const r = await down.inject({ method: 'GET', url: '/api/network/networks', headers: { 'x-auth-token': 'tok' } });
     expect(r.statusCode).toBe(502);
     expect(r.json().error.code).toBe(502);
+  });
+  it('names the cause of an unreachable engine', async () => {
+    const down = buildApp(loadConfig({ ENGINE_URL: 'http://127.0.0.1:1/ovirt-engine', LOG_LEVEL: 'silent' }));
+    const r = await down.inject({ method: 'GET', url: '/api/engine/vms', headers: { 'x-auth-token': 'tok' } });
+    await down.close();
+    expect(r.statusCode).toBe(502);
+    expect(r.json().error.message).toMatch(/http:\/\/127\.0\.0\.1:1\/ovirt-engine: .*ECONNREFUSED/);
+  });
+  it('describes nested causes', () => {
+    const e = new TypeError('fetch failed', { cause: Object.assign(new Error('unable to verify the first certificate'), { code: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE' }) });
+    expect(describeError(e)).toBe('fetch failed: UNABLE_TO_VERIFY_LEAF_SIGNATURE unable to verify the first certificate');
   });
 });

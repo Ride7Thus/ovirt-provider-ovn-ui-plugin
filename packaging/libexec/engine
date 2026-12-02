@@ -1,0 +1,11 @@
+#!/bin/sh
+# Prints the container engine that runs ovirt-provider-ovn-ui: podman with the
+# -podman package (quadlet file), docker with the -docker package (unit file).
+if [ -e /etc/containers/systemd/ovirt-provider-ovn-ui.container ]; then
+    echo podman
+elif [ -e /usr/lib/systemd/system/ovirt-provider-ovn-ui.service ]; then
+    echo docker
+else
+    echo "ovirt-provider-ovn-ui: install ovirt-provider-ovn-ui-plugin-podman or -docker" >&2
+    exit 1
+fi

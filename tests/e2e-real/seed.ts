@@ -1,6 +1,8 @@
 // globalSetup of e2e-real: a small but complete installation in the real
 // provider, created through the contract proxy (so the seed traffic is
 // validated as well). The OVN databases start empty with every compose run.
+// Dynamic port addresses are assigned by ovn-northd shortly after a port is
+// created, so the seed waits for them.
 import { VMS } from './vms';
 
 const BASE = 'http://127.0.0.1:9000';
@@ -50,7 +52,6 @@ export default async function seed() {
     security_group_rule: { security_group_id: sg.id, direction: 'ingress', ethertype: 'IPv4', protocol: 'tcp', port_range_min: 80, port_range_max: 80, remote_ip_prefix: '0.0.0.0/0', description: 'HTTP' },
   });
 
-  // dynamic addresses are assigned by ovn-northd shortly after the port is created
   const withAddress = async (id: string) => {
     for (let i = 0; i < 50; i++) {
       const p = (await call('network', 'GET', `/ports/${id}`)).port;

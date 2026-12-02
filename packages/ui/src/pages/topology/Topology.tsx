@@ -20,7 +20,7 @@ import {
   ToolbarItem,
   Tooltip,
 } from '@patternfly/react-core';
-import { DownloadIcon, ExpandIcon, RedoIcon, SearchMinusIcon, SearchPlusIcon } from '@patternfly/react-icons';
+import { DownloadIcon, ExpandIcon, EyeSlashIcon, RedoIcon, SearchMinusIcon, SearchPlusIcon } from '@patternfly/react-icons';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { nodeId, routerSubgraph, type TopoNode, type Topology as Topo } from '@ovn-ui/shared';
@@ -36,6 +36,25 @@ import { TopologyGraph, type GraphHandle } from './TopologyGraph';
 import { useTopology } from './useTopology';
 
 type Resources = ReturnType<typeof useTopology>['resources'];
+
+const HIDDEN_KEY = 'ovn-ui.topology.hidden';
+
+/** Nodes hidden by hand ("Hide on the diagram"), remembered like moved nodes. */
+function useHiddenNodes() {
+  const [ids, setIds] = useState<Set<string>>(() => {
+    try {
+      return new Set(JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]') as string[]);
+    } catch {
+      return new Set();
+    }
+  });
+  const save = (next: Set<string>) => {
+    setIds(next);
+    if (next.size) localStorage.setItem(HIDDEN_KEY, JSON.stringify([...next]));
+    else localStorage.removeItem(HIDDEN_KEY);
+  };
+  return { ids, hide: (id: string) => save(new Set([...ids, id])), clear: () => save(new Set()) };
+}
 
 function download(name: string, data: Blob | string, type: string) {
   const blob = typeof data === 'string' ? new Blob([data], { type }) : data;
@@ -189,6 +208,8 @@ export function Topology() {
   const [showLb, setShowLb] = useState(true);
   const [showFip, setShowFip] = useState(true);
   const [showPorts, setShowPorts] = useState(true);
+  const [showVms, setShowVms] = useState(true);
+  const manual = useHiddenNodes();
   const [onlyFip, setOnlyFip] = useState(false);
   const selected = params.get('focus');
   const select = (id: string | null) => setParams(id ? { focus: id } : {}, { replace: true });
@@ -203,10 +224,12 @@ export function Topology() {
       if (!showLb && n.kind === 'lb') h.add(n.id);
       if (!showFip && n.kind === 'fip') h.add(n.id);
       if (!showPorts && n.kind === 'port') h.add(n.id);
+      if (!showVms && n.kind === 'vm') h.add(n.id);
+      if (manual.ids.has(n.id)) h.add(n.id);
       if (onlyFip && (n.kind === 'vm' || n.kind === 'port' || n.kind === 'lb') && !withFip.has(n.id)) h.add(n.id);
     }
     return h;
-  }, [topology, router, showLb, showFip, showPorts, onlyFip]);
+  }, [topology, router, showLb, showFip, showPorts, showVms, onlyFip, manual.ids]);
 
   const matches = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -223,6 +246,21 @@ export function Topology() {
           {node?.label}
         </Title>
         <DrawerActions>
+          {node && (
+            <Tooltip content={t('topo.hideNode')}>
+              <Button
+                variant="plain"
+                aria-label={t('topo.hideNode')}
+                onClick={() => {
+                  manual.hide(node.id);
+                  select(null);
+                }}
+                data-testid="topo-hide"
+              >
+                <EyeSlashIcon />
+              </Button>
+            </Tooltip>
+          )}
           <DrawerCloseButton onClick={() => select(null)} />
         </DrawerActions>
       </DrawerHead>
@@ -255,11 +293,21 @@ export function Topology() {
                 <Checkbox id="topo-fip" label={t('nav.floatingIps')} isChecked={showFip} onChange={(_e, v) => setShowFip(v)} />
               </ToolbarItem>
               <ToolbarItem alignSelf="center">
+                <Checkbox id="topo-vms" label={t('topo.vms')} isChecked={showVms} onChange={(_e, v) => setShowVms(v)} />
+              </ToolbarItem>
+              <ToolbarItem alignSelf="center">
                 <Checkbox id="topo-ports" label={t('topo.loosePorts')} isChecked={showPorts} onChange={(_e, v) => setShowPorts(v)} />
               </ToolbarItem>
               <ToolbarItem alignSelf="center">
                 <Checkbox id="topo-only-fip" label={t('topo.onlyFip')} isChecked={onlyFip} onChange={(_e, v) => setOnlyFip(v)} />
               </ToolbarItem>
+              {manual.ids.size > 0 && (
+                <ToolbarItem alignSelf="center">
+                  <Button variant="link" isInline onClick={manual.clear} data-testid="topo-unhide">
+                    {t('topo.showHidden', { n: manual.ids.size })}
+                  </Button>
+                </ToolbarItem>
+              )}
             </ToolbarGroup>
             <ToolbarGroup align={{ default: 'alignRight' }} variant="icon-button-group">
               <ToolbarItem>

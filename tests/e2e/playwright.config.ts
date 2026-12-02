@@ -1,6 +1,7 @@
+// Playwright against the mock provider; ports are those inside the dev
+// container. screenshots/ is both the review gallery and the visual baseline.
 import { defineConfig, devices } from '@playwright/test';
 
-// Ports inside the dev container.
 export const MOCK_PORT = 9000;
 export const BFF_PORT = 8099;
 export const HARNESS_PORT = 8080;
@@ -9,7 +10,6 @@ const MOCK = `http://127.0.0.1:${MOCK_PORT}`;
 export default defineConfig({
   testDir: './specs',
   outputDir: '../../test-results',
-  // screenshots/ is both the review gallery and the visual baseline
   snapshotPathTemplate: '{testDir}/../../../screenshots/{arg}{ext}',
   fullyParallel: true,
   workers: process.env.PW_WORKERS ? Number(process.env.PW_WORKERS) : 4,
@@ -47,6 +47,8 @@ export default defineConfig({
         `ENGINE_URL=${MOCK}/engine/ovirt-engine`,
         'STATIC_DIR=packages/ui/dist',
         'APP_VERSION=0.1.0-test',
+        'APP_COMMIT=1a2b3c4',
+        'APP_BUILD_DATE=2026-11-29T10:00:00Z',
         'VM_CACHE_SECONDS=0',
         'LOG_LEVEL=warn',
         'node packages/bff/dist/server.js',

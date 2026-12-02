@@ -14,6 +14,7 @@ import { SubnetDialog } from '../subnets/SubnetDialog';
 import { RemoveSubnetDialog, subnetUsage } from '../subnets/Subnets';
 import { NetworkDialog } from './NetworkDialog';
 import { routerStatus } from '../routers/routerCtx';
+import { NetworkTopology } from '../topology/ScopedTopology';
 import { RemoveNetworkDialog } from './Networks';
 
 export function NetworkDetails() {
@@ -47,7 +48,6 @@ export function NetworkDetails() {
         [t('net.mtu'), n.mtu],
         [t('net.portSecurity'), <YesNo key="ps" value={n.port_security_enabled} />],
         [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>{t('net.noSubnet')}</Muted>],
-        ['Tenant', <Mono key="tn">{n.tenant_id}</Mono>],
       ]}
     />
   );
@@ -196,6 +196,7 @@ export function NetworkDetails() {
                   ),
                 },
                 { key: 'routers', title: t('net.tabRouters'), content: routersTab },
+                { key: 'topology', title: t('nav.topology'), content: <NetworkTopology networkId={n.id} /> },
               ]
             : []
         }

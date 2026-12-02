@@ -36,5 +36,6 @@ the Identity API.
 - The provider has no CORS (`OPTIONS` answers 501), so the browser must call
   a same-origin server.
 - VM names, status and cluster come from the engine REST API.
-- The UI is updated by pulling a new image; the RPM only carries the plugin
-  descriptor, the Apache config and the quadlet unit.
+- The UI is updated with a new image; the RPM only carries the plugin
+  descriptor, the Apache config and the unit (quadlet in `-podman`, docker
+  unit in `-docker`).

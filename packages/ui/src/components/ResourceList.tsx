@@ -1,5 +1,6 @@
-// WebAdmin-style grid: toolbar (search, actions, refresh), sortable columns,
-// single row selection (click a row), empty/loading/error states.
+// WebAdmin-style grid: toolbar (search, actions, refresh), sortable and
+// resizable columns, single row selection (click a row), empty/loading/error
+// states.
 import {
   Button,
   EmptyState,
@@ -15,7 +16,7 @@ import {
 } from '@patternfly/react-core';
 import { SearchIcon, SyncAltIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr, type ThProps } from '@patternfly/react-table';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { useAutoRefresh } from '../app/refresh';
 import { useT } from '../i18n';
 import { ErrorAlert, Loading } from './States';
@@ -54,6 +55,31 @@ export interface ResourceListProps<T> {
   compact?: boolean;
 }
 
+const WIDTHS_KEY = 'ovn-ui.columns.';
+const MIN_WIDTH = 40;
+
+/**
+ * Column widths set by dragging the right edge of a header, per list id, in
+ * localStorage. While none is set the browser sizes the columns; the last
+ * column never gets a width and takes the rest of the row.
+ */
+function useColumnWidths(id: string) {
+  const key = WIDTHS_KEY + id;
+  const [widths, setWidths] = useState<Record<string, number>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(key) ?? '{}') as Record<string, number>;
+    } catch {
+      return {};
+    }
+  });
+  const save = (next: Record<string, number>) => {
+    setWidths(next);
+    if (Object.keys(next).length) localStorage.setItem(key, JSON.stringify(next));
+    else localStorage.removeItem(key);
+  };
+  return { widths, setWidths, save };
+}
+
 function cmp(a: unknown, b: unknown): number {
   if (a == null && b == null) return 0;
   if (a == null) return 1;
@@ -84,6 +110,46 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
 
   const selected = rows.find((r) => props.rowId(r) === selectedId);
 
+  const cols = useColumnWidths(props.id);
+  const tableRef = useRef<HTMLTableElement>(null);
+  /** set while dragging: the click that ends a drag must not sort */
+  const resizing = useRef(false);
+  const resizable = (i: number) => i < props.columns.length - 1 && !!props.columns[i].title;
+  const fixed = Object.keys(cols.widths).length > 0;
+
+  const startResize = (e: ReactPointerEvent, key: string) => {
+    e.preventDefault();
+    e.stopPropagation();
+    resizing.current = true;
+    const ths = [...(tableRef.current?.querySelectorAll<HTMLElement>(':scope > thead > tr > th') ?? [])];
+    const base: Record<string, number> = {};
+    props.columns.forEach((c, i) => {
+      if (i < props.columns.length - 1 && ths[i]) base[c.key] = cols.widths[c.key] ?? Math.round(ths[i].getBoundingClientRect().width);
+    });
+    const startX = e.clientX;
+    const startW = base[key];
+    let current = base;
+    const move = (ev: PointerEvent) => {
+      current = { ...base, [key]: Math.max(MIN_WIDTH, Math.round(startW + ev.clientX - startX)) };
+      cols.setWidths(current);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('ovn-col-resizing');
+      cols.save(current);
+      setTimeout(() => (resizing.current = false), 0);
+    };
+    document.body.classList.add('ovn-col-resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+  };
+  /** double click on an edge: back to automatic widths for the whole table */
+  const resetWidths = (e: ReactMouseEvent) => {
+    e.stopPropagation();
+    cols.save({});
+  };
+
   const select = (row: T | undefined) => {
     const id = row ? props.rowId(row) : null;
     setOwnSelected(id);
@@ -94,7 +160,9 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
     c.sort
       ? {
           sortBy: { index: props.columns.findIndex((x) => x.key === sort.key), direction: sort.dir },
-          onSort: (_e, _i, dir) => setSort({ key: c.key, dir }),
+          onSort: (_e, _i, dir) => {
+            if (!resizing.current) setSort({ key: c.key, dir });
+          },
           columnIndex: index,
         }
       : undefined;
@@ -161,12 +229,38 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
             {!search && props.emptyBody && <EmptyStateBody>{props.emptyBody}</EmptyStateBody>}
           </EmptyState>
         ) : (
-          <Table variant="compact" className="ovn-table" aria-label={props.id} isStickyHeader>
+          <Table
+            ref={tableRef}
+            variant="compact"
+            className={`ovn-table${fixed ? ' ovn-table-fixed' : ''}`}
+            aria-label={props.id}
+            isStickyHeader
+            style={fixed ? { minWidth: Object.values(cols.widths).reduce((a, b) => a + b, 0) + 120 } : undefined}
+          >
             <Thead>
               <Tr>
                 {props.columns.map((c, i) => (
-                  <Th key={c.key} sort={sortParams(c, i)} width={c.width} modifier={c.title ? 'nowrap' : 'fitContent'}>
+                  <Th
+                    key={c.key}
+                    sort={sortParams(c, i)}
+                    width={fixed ? undefined : c.width}
+                    modifier={c.title ? 'nowrap' : 'fitContent'}
+                    style={cols.widths[c.key] ? { width: cols.widths[c.key] } : undefined}
+                    className={resizable(i) ? 'ovn-th-resizable' : undefined}
+                  >
                     {c.title}
+                    {resizable(i) && (
+                      <span
+                        className="ovn-col-resize"
+                        role="separator"
+                        aria-orientation="vertical"
+                        aria-label={t('common.resizeColumn', { name: c.title })}
+                        onPointerDown={(e) => startResize(e, c.key)}
+                        onClick={(e) => e.stopPropagation()}
+                        onDoubleClick={resetWidths}
+                        data-testid={`resize-${c.key}`}
+                      />
+                    )}
                   </Th>
                 ))}
               </Tr>

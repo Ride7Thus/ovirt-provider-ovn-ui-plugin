@@ -1,3 +1,6 @@
+// Dialogs of the load balancer pages: edit the load balancer; create and edit
+// listeners, pools, members (one, or replace all) and health monitors; remove
+// a child resource.
 import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { MinusCircleIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
@@ -10,8 +13,6 @@ import { useT, type T } from '../../i18n';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 import { hmTypeFor, LB_INVALIDATE, useLbCtx } from './lbCtx';
 
-// ---------------------------------------------------------------- small helpers
-
 export function NumField({ id, label, value, onChange, error, help, isRequired, width = 140 }: { id: string; label: string; value: string; onChange: (v: string) => void; error?: string; help?: string; isRequired?: boolean; width?: number }) {
   return (
     <FormGroup label={label} fieldId={id} isRequired={isRequired}>
@@ -23,8 +24,6 @@ export function NumField({ id, label, value, onChange, error, help, isRequired, 
 
 const rangeErr = (v: string, min: number, max: number, t: T, required = true) =>
   (!v && required) || (v && (Number(v) < min || Number(v) > max)) ? t('lb.errRange', { min, max }) : undefined;
-
-// ---------------------------------------------------------------- load balancer
 
 export function LbEditDialog({ lb, onClose }: { lb: LoadBalancer; onClose: () => void }) {
   const { t } = useT();
@@ -129,8 +128,6 @@ export function VipFipDialog({ lb, onClose }: { lb: LoadBalancer; onClose: () =>
   );
 }
 
-// ---------------------------------------------------------------- listener
-
 export function ListenerDialog({ lb, listener, onClose }: { lb: LoadBalancer; listener?: Listener; onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
@@ -223,8 +220,6 @@ export function ListenerDialog({ lb, listener, onClose }: { lb: LoadBalancer; li
   );
 }
 
-// ---------------------------------------------------------------- pool
-
 export function PoolDialog({ lb, pool, onClose }: { lb: LoadBalancer; pool?: Pool; onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
@@ -288,8 +283,6 @@ export function PoolDialog({ lb, pool, onClose }: { lb: LoadBalancer; pool?: Poo
     </FormModal>
   );
 }
-
-// ---------------------------------------------------------------- members
 
 const CUSTOM = '__custom__';
 
@@ -464,8 +457,6 @@ export function ReplaceMembersDialog({ lb, pool, members, onClose }: { lb: LoadB
   );
 }
 
-// ---------------------------------------------------------------- health monitor
-
 export function HmDialog({ lb, pool, hm, onClose }: { lb: LoadBalancer; pool?: Pool; hm?: HealthMonitor; onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
@@ -530,8 +521,6 @@ export function HmDialog({ lb, pool, hm, onClose }: { lb: LoadBalancer; pool?: P
     </FormModal>
   );
 }
-
-// ---------------------------------------------------------------- simple removals
 
 export function RemoveChildDialog({
   kind,

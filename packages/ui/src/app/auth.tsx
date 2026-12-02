@@ -3,6 +3,13 @@
 //    for the SSO token of the WebAdmin session via postMessage.
 //  - Standalone: logs in through the Identity API (POST /tokens) and keeps the
 //    token in sessionStorage.
+//
+// The OvnPlugin code runs in its own hidden iframe of WebAdmin, so its reply
+// comes from a sibling frame: messages from same-origin frames of our parent
+// are accepted. The request carries no secret. On 401/403 the token is asked
+// for again: WebAdmin may have renewed it. The current token lives in module
+// state (one AuthProvider per page), so that the API client middleware reads
+// it outside of React rendering.
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { createApi, type Api, type Access } from '@ovn-ui/shared';
 
@@ -28,9 +35,6 @@ interface AuthCtx {
 
 const Ctx = createContext<AuthCtx | null>(null);
 
-// The current token, read by the API client on every request. Module state
-// (one AuthProvider per page) so that request middleware can read it outside
-// of React rendering.
 const tokenStore: { current: string | null } = { current: null };
 
 export function isEmbedded(): boolean {
@@ -59,16 +63,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [embedded]);
 
   const requestToken = useCallback((type: 'ovn-ui:ready' | 'ovn-ui:token-request') => {
-    // no secret in this message; the reply is accepted from the parent only
     window.parent.postMessage({ type }, '*');
   }, []);
 
-  // embedded handshake
   useEffect(() => {
     if (!embedded) return;
     const onMessage = (ev: MessageEvent) => {
-      // The OvnPlugin code runs in its own (hidden) iframe of WebAdmin, so the
-      // reply comes from a sibling frame: accept same-origin frames of our parent.
       if (ev.origin !== window.location.origin) return;
       const src = ev.source as Window | null;
       let fromWebAdmin: boolean;
@@ -101,7 +101,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         getToken: () => tokenStore.current ?? (embedded ? null : sessionStorage.getItem(STORAGE_KEY)),
         onUnauthorized: (status) => {
           if (status !== 403 && status !== 401) return;
-          // the SSO token may have been renewed by WebAdmin
           if (embedded) requestToken('ovn-ui:token-request');
         },
       }),

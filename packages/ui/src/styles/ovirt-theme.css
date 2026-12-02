@@ -493,3 +493,78 @@ body {
   margin-right: 12px;
   white-space: nowrap;
 }
+
+/* topology tab of a network/subnet */
+.ovn-scoped-topology-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+[data-testid='scoped-topology'] {
+  border: 1px solid var(--pf-v5-global--BorderColor--100);
+  padding: 8px;
+  background: #fff;
+}
+
+/* resizable columns: a grip on the right edge of each header */
+.ovn-table thead th.ovn-th-resizable .pf-v5-c-table__text {
+  position: static;
+}
+.ovn-col-resize {
+  position: absolute;
+  top: 0;
+  right: -3px;
+  bottom: 0;
+  width: 7px;
+  cursor: col-resize;
+  z-index: 2;
+  touch-action: none;
+}
+.ovn-col-resize::after {
+  content: '';
+  position: absolute;
+  top: 25%;
+  bottom: 25%;
+  left: 3px;
+  border-left: 1px solid transparent;
+}
+.ovn-table thead th:hover .ovn-col-resize::after,
+.ovn-col-resizing .ovn-col-resize::after {
+  border-left-color: var(--pf-v5-global--BorderColor--100);
+}
+.ovn-col-resize:hover::after {
+  border-left: 2px solid var(--pf-v5-global--primary-color--100);
+}
+.ovn-table-fixed {
+  table-layout: fixed;
+}
+.ovn-table-fixed td {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ovn-col-resizing,
+.ovn-col-resizing * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+/* LB wizard review: JSON | Scheme */
+.ovn-wiz-review-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-bottom: 8px;
+}
+.ovn-wiz-scheme {
+  border: 1px solid var(--pf-v5-global--BorderColor--100);
+  background: #fff;
+}
+
+/* dashboard: version and build of the UI under the provider services */
+.ovn-app-version {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--pf-v5-global--BorderColor--100);
+}

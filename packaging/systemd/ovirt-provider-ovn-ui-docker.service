@@ -1,0 +1,37 @@
+# ovirt-provider-ovn-ui with docker (package ovirt-provider-ovn-ui-plugin-docker),
+# installed as /usr/lib/systemd/system/ovirt-provider-ovn-ui.service. The same
+# container as the quadlet unit of the -podman package: host network, BFF on
+# 127.0.0.1:8099, read-only root, no capabilities, user 1001; the image is
+# never pulled. It is set by IMAGE= in /etc/ovirt-provider-ovn-ui/ui.env.
+[Unit]
+Description=oVirt OVN UI (web UI of ovirt-provider-ovn), docker
+Documentation=https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin
+Wants=network-online.target
+After=network-online.target docker.service ovirt-provider-ovn.service
+Requires=docker.service
+# writes /run/ovirt-provider-ovn-ui/auto.env before the env files are read
+Requires=ovirt-provider-ovn-ui-prepare.service
+After=ovirt-provider-ovn-ui-prepare.service
+
+[Service]
+Environment=IMAGE=@IMAGE@
+EnvironmentFile=-/etc/ovirt-provider-ovn-ui/ui.env
+ExecStartPre=-/usr/bin/docker rm -f ovirt-provider-ovn-ui
+ExecStart=/usr/bin/docker run --rm --name ovirt-provider-ovn-ui --pull never \
+    --network host \
+    --env-file /run/ovirt-provider-ovn-ui/auto.env \
+    --env-file /etc/ovirt-provider-ovn-ui/ui.env \
+    --env CA_FILE=/config/ca.pem \
+    --volume /run/ovirt-provider-ovn-ui:/config:ro,Z \
+    --user 1001 --read-only --tmpfs /tmp \
+    --security-opt no-new-privileges --cap-drop ALL \
+    --health-cmd "curl -fsS http://127.0.0.1:8099/healthz" \
+    --health-interval 30s --health-start-period 20s \
+    ${IMAGE}
+ExecStop=/usr/bin/docker stop -t 10 ovirt-provider-ovn-ui
+Restart=always
+RestartSec=5
+TimeoutStartSec=600
+
+[Install]
+WantedBy=multi-user.target

@@ -1,7 +1,17 @@
 // BFF: serves the SPA and proxies the provider APIs and the engine VMs API.
 // The browser only talks to this server (same origin as the engine through
 // Apache), so the provider needs no CORS. The SSO token passes through as
-// X-Auth-Token; the BFF neither validates nor stores it.
+// X-Auth-Token; the BFF neither validates nor stores it. Request bodies are
+// forwarded as they are.
+//
+// /api/engine/vms: names, status, cluster and host of the VMs behind ports'
+// device_id. Not with ?follow=cluster,host: the engine answers 500 for the
+// whole list when following one link fails. Clusters and hosts are joined by
+// id instead and are optional: only the VM names matter for the topology.
+//
+// /api/capabilities: which APIs are usable (the load balancer API is off with
+// octavia-port = 0). Cached per token: the probe needs no token, but the mock
+// serves several providers keyed by token.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -28,7 +38,6 @@ export function buildApp(cfg: Config): FastifyInstance {
     bodyTimeout: cfg.timeoutMs,
   });
 
-  // raw bodies: forwarded as they are
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
@@ -73,7 +82,6 @@ export function buildApp(cfg: Config): FastifyInstance {
     app.all(`/api/${prefix}`, (req, reply) => proxy(base, req, reply));
   }
 
-  // ---- engine VMs (names, status, cluster, host) for ports' device_id
   const vmCache = new Map<string, { at: number; vms: VmView[] }>();
   app.get('/api/engine/vms', async (req, reply) => {
     if (!cfg.engineUrl) return reply.code(503).send(errorBody(503, 'The engine API is not configured', 'Service Unavailable'));
@@ -82,36 +90,46 @@ export function buildApp(cfg: Config): FastifyInstance {
     const key = createHash('sha256').update(token).digest('hex');
     const hit = vmCache.get(key);
     if (hit && Date.now() - hit.at < cfg.vmCacheSeconds * 1000) return { vms: hit.vms };
-    try {
-      const res = await request(`${cfg.engineUrl}/api/vms?follow=cluster,host`, {
+    const get = async (name: string) => {
+      const res = await request(`${cfg.engineUrl}/api/${name}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${token}`, version: '4' },
         dispatcher,
       });
       const text = await res.body.text();
-      if (res.statusCode >= 400) {
-        return reply.code(res.statusCode === 401 ? 403 : 502).send(errorBody(502, `The engine answered ${res.statusCode}`, 'Bad Gateway'));
+      if (res.statusCode >= 400) throw new EngineError(res.statusCode, `${cfg.engineUrl}/api/${name}`, text);
+      return JSON.parse(text || '{}') as Record<string, any[] | undefined>;
+    };
+    const namesOf = async (name: string, key: string) => {
+      try {
+        return new Map(((await get(name))[key] ?? []).map((x) => [x.id as string, x.name as string]));
+      } catch (e) {
+        req.log.warn({ err: e }, `engine ${name} not available`);
+        return new Map<string, string>();
       }
-       
-      const json = JSON.parse(text || '{}') as { vm?: any[] };
+    };
+    try {
+      const [json, clusters, hosts] = await Promise.all([get('vms'), namesOf('clusters', 'cluster'), namesOf('hosts', 'host')]);
       const vms: VmView[] = (json.vm ?? []).map((v) => ({
         id: v.id,
         name: v.name,
         status: v.status,
-        cluster: v.cluster?.name,
-        host: v.host?.name,
+        cluster: v.cluster?.name ?? clusters.get(v.cluster?.id),
+        host: v.host?.name ?? hosts.get(v.host?.id),
       }));
       vmCache.set(key, { at: Date.now(), vms });
       if (vmCache.size > 100) vmCache.delete(vmCache.keys().next().value as string);
       return { vms };
     } catch (e) {
+      if (e instanceof EngineError) {
+        req.log.warn({ status: e.status, url: e.url, body: e.body.slice(0, 500) }, 'engine answered an error');
+        const code = e.status === 401 ? 403 : 502;
+        return reply.code(code).send(errorBody(code, `The engine answered ${e.status} for ${e.url}`, code === 403 ? 'Forbidden' : 'Bad Gateway'));
+      }
       req.log.warn({ err: e }, 'engine request failed');
-      return reply.code(502).send(errorBody(502, 'The engine is not reachable', 'Bad Gateway'));
+      return reply.code(502).send(errorBody(502, `The engine is not reachable at ${cfg.engineUrl}: ${describeError(e)}`, 'Bad Gateway'));
     }
   });
 
-  // ---- capabilities: which APIs are usable (LB may be disabled with octavia-port=0)
-  // (cached per token: the probe itself needs no token, but the mock serves
-  // several providers keyed by token)
   const capsCache = new Map<string, { at: number; lb: boolean }>();
   app.get('/api/capabilities', async (req) => {
     const token = typeof req.headers['x-auth-token'] === 'string' ? req.headers['x-auth-token'] : '';
@@ -137,10 +155,10 @@ export function buildApp(cfg: Config): FastifyInstance {
       capsCache.set(ckey, caps);
       if (capsCache.size > 100) capsCache.delete(capsCache.keys().next().value as string);
     }
-    return { version: cfg.version, lb: caps.lb, engine: !!cfg.engineUrl };
+    return { version: cfg.version, build: cfg.build, lb: caps.lb, engine: !!cfg.engineUrl };
   });
 
-  app.get('/healthz', async () => ({ ok: true, version: cfg.version }));
+  app.get('/healthz', async () => ({ ok: true, version: cfg.version, build: cfg.build }));
 
   if (cfg.staticDir && existsSync(cfg.staticDir)) {
     app.register(fastifyStatic, { root: cfg.staticDir, index: ['index.html'], cacheControl: true, maxAge: '1h' });
@@ -150,4 +168,25 @@ export function buildApp(cfg: Config): FastifyInstance {
     });
   }
   return app;
+}
+
+/** "fetch failed" says nothing: undici keeps the reason (TLS, DNS, refused) in `cause`. */
+export function describeError(e: unknown): string {
+  const parts: string[] = [];
+  for (let cur: unknown = e; cur && parts.length < 3; cur = (cur as { cause?: unknown }).cause) {
+    const { code, message } = cur as { code?: string; message?: string };
+    const text = [code, message].filter(Boolean).join(' ');
+    if (text && !parts.includes(text)) parts.push(text);
+  }
+  return parts.join(': ') || String(e);
+}
+
+class EngineError extends Error {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+    readonly body: string,
+  ) {
+    super(`engine answered ${status} for ${url}`);
+  }
 }

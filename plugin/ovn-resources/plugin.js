@@ -71,7 +71,6 @@
       });
     },
 
-    // WebAdmin calls this for window messages from allowed origins.
     MessageReceived: function (data, sourceWindow) {
       var msg = data;
       if (typeof msg === 'string') {

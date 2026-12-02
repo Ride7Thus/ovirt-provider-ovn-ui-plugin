@@ -1,8 +1,8 @@
+// The SPA is served under any prefix (/ovirt-provider-ovn-ui/ behind Apache),
+// so all URLs are relative and routing uses the hash.
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
-// The SPA is served under any prefix (/ovirt-provider-ovn-ui/ behind Apache),
-// so all URLs are relative and routing uses the hash.
 export default defineConfig({
   base: './',
   plugins: [react()],

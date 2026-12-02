@@ -1,5 +1,5 @@
 # Production image of the OVN UI: the SPA and the BFF (one bundled file).
-# Runs on the engine host as the quadlet unit ovirt-provider-ovn-ui.
+# Runs on the engine host as the unit ovirt-provider-ovn-ui (podman or docker).
 
 # ---- build
 FROM docker.io/library/node:22-bookworm AS build
@@ -19,16 +19,24 @@ RUN npm -w @ovn-ui/ui run build && npm -w @ovn-ui/bff run build
 # ---- runtime
 FROM registry.access.redhat.com/ubi9/nodejs-22-minimal:latest
 ARG APP_VERSION=0.0.0
+# commit (-dirty with uncommitted changes) and UTC build date, shown on the dashboard
+ARG APP_COMMIT=unknown
+ARG APP_BUILD_DATE=
 LABEL name="ovirt-provider-ovn-ui" \
       version="${APP_VERSION}" \
+      org.opencontainers.image.revision="${APP_COMMIT}" \
+      org.opencontainers.image.created="${APP_BUILD_DATE}" \
       summary="Web UI for ovirt-provider-ovn (oVirt WebAdmin: Network -> OVN)" \
       org.opencontainers.image.source="https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin" \
-      io.containers.autoupdate="registry"
+      org.opencontainers.image.licenses="GPL-2.0-or-later"
+COPY LICENSE /licenses/LICENSE
 WORKDIR /opt/ovirt-provider-ovn-ui
 COPY --from=build /src/packages/bff/dist/server.js ./server.js
 COPY --from=build /src/packages/ui/dist ./static
 ENV NODE_ENV=production \
     APP_VERSION=${APP_VERSION} \
+    APP_COMMIT=${APP_COMMIT} \
+    APP_BUILD_DATE=${APP_BUILD_DATE} \
     STATIC_DIR=/opt/ovirt-provider-ovn-ui/static \
     BFF_HOST=0.0.0.0 \
     BFF_PORT=8080

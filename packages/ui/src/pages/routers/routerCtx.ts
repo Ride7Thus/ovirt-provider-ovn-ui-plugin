@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ApiError, type Api, type FloatingIp, type Network, type Port, type Router, type RouterUpdate, type Subnet } from '@ovn-ui/shared';
+import { type Api, type FloatingIp, type Network, type Port, type Router, type RouterUpdate, type Subnet } from '@ovn-ui/shared';
 import { indexBy, ROUTER_GATEWAY, routerInterfaces, useFloatingIps, useNetworks, usePorts, useRouters, useSubnets } from '../../app/data';
 
 export interface RouterInterfaceInfo {
@@ -65,14 +65,8 @@ export function useRouterInfo() {
 }
 
 /**
- * Renaming a router makes the provider lose it until it restarts
- * (provider-issues #13): the UI does not offer renames while this is false.
- */
-export const ROUTER_RENAME_SUPPORTED = false;
-
-/**
- * ACTIVE/INACTIVE from admin_state_up: the provider's own "status" is wrong
- * for disabled routers (provider-issues #14).
+ * ACTIVE/INACTIVE from admin_state_up (the provider's "status" agrees since
+ * provider-issues #14 was fixed; older providers report it wrongly).
  */
 export function routerStatus(r: Pick<Router, 'admin_state_up'>): 'ACTIVE' | 'INACTIVE' {
   return r.admin_state_up ? 'ACTIVE' : 'INACTIVE';
@@ -86,18 +80,7 @@ export function routerPut(r: Router, change: Partial<RouterUpdate> = {}): Router
   return { ...change, name: change.name ?? r.name, admin_state_up: change.admin_state_up ?? r.admin_state_up };
 }
 
-/**
- * PUT /routers/{id}. A rename is applied but answered with 404 by the
- * provider (provider-issues #13): read the router back and accept the result
- * when it exists.
- */
+/** PUT /routers/{id}, returning the router. */
 export async function putRouter(api: Api, id: string, body: RouterUpdate): Promise<Router> {
-  try {
-    return (await api.network.PUT('/routers/{router_id}', { params: { path: { router_id: id } }, body: { router: body } })).data!.router as Router;
-  } catch (e) {
-    if (!(e instanceof ApiError) || e.status !== 404) throw e;
-    const again = await api.network.GET('/routers/{router_id}', { params: { path: { router_id: id } } }).catch(() => null);
-    if (!again?.data) throw e;
-    return again.data.router as Router;
-  }
+  return (await api.network.PUT('/routers/{router_id}', { params: { path: { router_id: id } }, body: { router: body } })).data!.router as Router;
 }

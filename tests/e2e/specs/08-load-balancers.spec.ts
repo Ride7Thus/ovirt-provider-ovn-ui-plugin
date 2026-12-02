@@ -48,7 +48,7 @@ test.describe('Load balancers', () => {
     await shot(page, S, '07-wizard-listener');
     await w.getByRole('button', { name: 'Next' }).click();
     const members = w.getByTestId('wiz-members');
-    await expect(members).toContainText('web-01'); // web subnet is routed by the same router
+    await expect(members).toContainText('web-01');
     await members.getByText('app-01 / nic1', { exact: false }).click();
     await members.getByText('app-02 / nic1', { exact: false }).click();
     await shot(page, S, '08-wizard-pool-members');
@@ -60,6 +60,14 @@ test.describe('Load balancers', () => {
     await w.getByRole('button', { name: 'Next' }).click();
     await expect(w.getByTestId('wiz-review-json')).toContainText('"protocol_port": 8080');
     await shot(page, S, '10-wizard-review');
+    await w.getByTestId('wiz-view-scheme').click();
+    await expect(w.getByTestId('topology-canvas')).toHaveAttribute('data-ready', 'true');
+    const scheme = await page.evaluate(() => (window as any).__ovnCy.nodes().map((n: any) => n.data('label')) as string[]);
+    expect(scheme).toEqual(expect.arrayContaining(['app-lb', 'app-01', 'app-02', 'app-tier']));
+    expect(scheme).not.toContain('web-01');
+    await shot(page, S, '10b-wizard-review-scheme');
+    await w.getByTestId('wiz-view-json').click();
+    await expect(w.getByTestId('wiz-review-json')).toBeVisible();
     await w.getByRole('button', { name: 'Create' }).click();
     await expect(page.getByTestId('page-title')).toHaveText('app-lb');
     await expect(page.getByTestId('toasts')).toContainText('Load balancer app-lb created');
