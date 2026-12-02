@@ -11,6 +11,8 @@ import {
   ModalVariant,
   Radio,
   TextInput,
+  ToggleGroup,
+  ToggleGroupItem,
   Wizard,
   WizardHeader,
   WizardStep,
@@ -22,6 +24,7 @@ import { freeIpIn, useApiMutation } from '../../app/data';
 import { useT } from '../../i18n';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 import { NumField } from './LbDialogs';
+import { LbDraftScheme } from './LbDraftScheme';
 import { hmTypeFor, LB_INVALIDATE, useLbCtx } from './lbCtx';
 import { errorMessage } from '@ovn-ui/shared';
 
@@ -35,6 +38,7 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
   const [p, setP] = useState({ enabled: true, name: '', memberPort: '80', members: [] as string[] });
   const [h, setH] = useState({ enabled: true, delay: '5', timeout: '3', retries: '3', retriesDown: '3' });
   const [error, setError] = useState<unknown>(null);
+  const [review, setReview] = useState<'json' | 'scheme'>('json');
 
   const subnet = ctx.subnetMap.get(d.subnetId);
   const fakeLb = { vip_subnet_id: d.subnetId } as LoadBalancer;
@@ -204,10 +208,20 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
               {errorMessage(error)}
             </Alert>
           )}
-          <Alert variant="info" isInline isPlain title={t('lb.wizReviewBody')} style={{ marginBottom: 8 }} />
-          <CodeBlock>
-            <CodeBlockCode data-testid="wiz-review-json">{JSON.stringify({ loadbalancer: body() }, null, 2)}</CodeBlockCode>
-          </CodeBlock>
+          <div className="ovn-wiz-review-bar">
+            <Alert variant="info" isInline isPlain title={t('lb.wizReviewBody')} />
+            <ToggleGroup isCompact aria-label={t('lb.wizReview')}>
+              <ToggleGroupItem text="JSON" isSelected={review === 'json'} onChange={() => setReview('json')} data-testid="wiz-view-json" />
+              <ToggleGroupItem text={t('lb.wizScheme')} isSelected={review === 'scheme'} onChange={() => setReview('scheme')} data-testid="wiz-view-scheme" />
+            </ToggleGroup>
+          </div>
+          {review === 'json' ? (
+            <CodeBlock>
+              <CodeBlockCode data-testid="wiz-review-json">{JSON.stringify({ loadbalancer: body() }, null, 2)}</CodeBlockCode>
+            </CodeBlock>
+          ) : (
+            <LbDraftScheme body={body()} ctx={ctx} />
+          )}
         </WizardStep>
       </Wizard>
     </Modal>

@@ -10,7 +10,9 @@ VERSION := $(shell sed -n 's/^  "version": "\(.*\)",/\1/p' package.json)
 PLAYWRIGHT_VERSION := $(shell sed -n 's/.*"@playwright\/test": "\(.*\)".*/\1/p' package.json)
 
 DEV_IMAGE ?= localhost/ovirt-provider-ovn-ui-dev:$(PLAYWRIGHT_VERSION)
-IMAGE ?= ghcr.io/ride7thus/ovirt-provider-ovn-ui:$(VERSION)
+# local image name without registry (podman stores it as localhost/...); the
+# units on the engine use the same name. To publish: make image IMAGE=<registry>/...
+IMAGE ?= ovirt-provider-ovn-ui:$(VERSION)
 NODE_MODULES_VOLUME ?= ovirt-provider-ovn-ui-node-modules
 PROVIDER_SRC ?= ../ovirt-provider-ovn
 
@@ -89,8 +91,8 @@ run: ## Run CMD="..." in the development container
 build: ## Build UI and BFF
 	$(RUN) npm run build
 
-image: ## Build the production image $(IMAGE)
-	$(ENGINE) build --build-arg APP_VERSION=$(VERSION) -t $(IMAGE) -f container/Containerfile .
+image: ## Build the production image $(IMAGE) (also tagged :latest)
+	$(ENGINE) build --build-arg APP_VERSION=$(VERSION) -t $(IMAGE) -t $(firstword $(subst :, ,$(IMAGE))):latest -f container/Containerfile .
 
 LOCAL_IMAGE := localhost/ovirt-provider-ovn-ui:$(VERSION)
 PLATFORM ?=

@@ -132,4 +132,33 @@ test.describe('Topology', () => {
     await expect(page.getByTestId('page-title')).toHaveText('Topology');
     await expect(page.getByTestId('topology-panel')).toContainText('203.0.113.10');
   });
+
+  test('hide VMs, hide one node and show it again', async ({ page, openApp }) => {
+    await openApp('/topology');
+    await ready(page);
+    await page.locator('#topo-vms').uncheck();
+    await ready(page);
+    let labels = await visibleLabels(page);
+    expect(labels).not.toContain('web-01');
+    expect(labels).toContain('web-tier');
+    await shot(page, S, '11-filter-no-vms');
+    await page.locator('#topo-vms').check();
+    await ready(page);
+
+    await tapNode(page, 'db-lb');
+    await page.getByTestId('topo-hide').click();
+    await ready(page);
+    labels = await visibleLabels(page);
+    expect(labels).not.toContain('db-lb');
+    await expect(page.getByTestId('topo-unhide')).toHaveText('Show hidden (1)');
+    await shot(page, S, '12-node-hidden');
+    // remembered across reloads
+    await page.reload();
+    await ready(page);
+    expect(await visibleLabels(page)).not.toContain('db-lb');
+    await page.getByTestId('topo-unhide').click();
+    await ready(page);
+    expect(await visibleLabels(page)).toContain('db-lb');
+    await expect(page.getByTestId('topo-unhide')).toHaveCount(0);
+  });
 });

@@ -116,6 +116,15 @@ test.describe('Networks', () => {
     await page.getByTestId('tab-routers').click();
     await expect(page.getByTestId('network-routers')).toContainText('10.10.1.1');
     await shot(page, S, '15-details-routers');
+
+    await page.getByTestId('tab-topology').click();
+    await expect(page.getByTestId('topology-canvas')).toHaveAttribute('data-ready', 'true');
+    const labels = await page.evaluate(() => (window as any).__ovnCy.nodes().map((n: any) => n.data('label')) as string[]);
+    expect(labels).toEqual(expect.arrayContaining(['web-tier', 'edge-router', 'external-flat', 'web-01']));
+    expect(labels).not.toContain('db-01');
+    await shot(page, S, '15b-details-topology');
+    await page.getByTestId('open-topology').click();
+    await expect(page).toHaveURL(/#\/topology\?focus=net/);
   });
 
   test('external network details show the routers using it as gateway', async ({ page, openApp }) => {

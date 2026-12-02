@@ -1,4 +1,6 @@
 # Quadlet unit (podman >= 4.4): systemd generates ovirt-provider-ovn-ui.service.
+# The generated unit takes precedence over the docker variant of the same
+# name in /usr/lib/systemd/system, which is used when podman is missing.
 # Local changes go to ovirt-provider-ovn-ui.container.d/*.conf drop-ins,
 # for example another Image=.
 [Unit]
@@ -11,6 +13,10 @@ Requires=ovirt-provider-ovn-ui-prepare.service
 After=ovirt-provider-ovn-ui-prepare.service
 
 [Container]
+# a local image (podman resolves the short name to localhost/...): build it,
+# load it (the -image RPM) or pull it and tag it with this name. A missing
+# image is not pulled: short names are not resolved without a TTY. (No
+# Pull=never: quadlet of podman < 4.7 rejects the key.)
 Image=@IMAGE@
 ContainerName=ovirt-provider-ovn-ui
 # host network: the provider and the engine are reached as on the host;
@@ -26,7 +32,6 @@ User=1001
 ReadOnly=true
 NoNewPrivileges=true
 DropCapability=ALL
-AutoUpdate=registry
 HealthCmd=/bin/sh -c 'curl -fsS http://127.0.0.1:$${BFF_PORT:-8099}/healthz'
 HealthInterval=30s
 HealthStartPeriod=20s

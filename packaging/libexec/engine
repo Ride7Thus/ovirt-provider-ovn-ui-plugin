@@ -1,0 +1,14 @@
+#!/bin/sh
+# Prints the container engine that runs ovirt-provider-ovn-ui: docker when
+# the docker unit is forced (/etc/systemd/system copy), podman when its
+# quadlet generator is installed, docker otherwise.
+if [ -e /etc/systemd/system/ovirt-provider-ovn-ui.service ]; then
+    echo docker
+elif [ -x /usr/lib/systemd/system-generators/podman-system-generator ]; then
+    echo podman
+elif command -v docker >/dev/null 2>&1; then
+    echo docker
+else
+    echo "ovirt-provider-ovn-ui: neither podman (>= 4.4) nor docker is installed" >&2
+    exit 1
+fi

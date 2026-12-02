@@ -279,3 +279,25 @@ export function routerSubgraph(t: Topology, routerNodeId: string): Set<string> {
   }
   return keep;
 }
+
+/**
+ * The part of the graph around one network (switch): the switch, what is
+ * attached to it (routers, VMs, ports, LB VIPs), the routers' way out
+ * (gateway external networks) and the floating IPs of what is kept.
+ */
+export function networkSubgraph(t: Topology, switchNodeId: string): Set<string> {
+  const keep = new Set([switchNodeId]);
+  const routers = new Set<string>();
+  for (const e of t.edges) {
+    if (e.kind === 'interface' && e.target === switchNodeId) routers.add(e.source);
+    if ((e.kind === 'nic' || e.kind === 'vip') && e.source === switchNodeId) keep.add(e.target);
+  }
+  for (const r of routers) keep.add(r);
+  for (const e of t.edges) {
+    if (e.kind === 'gateway' && routers.has(e.target)) keep.add(e.source);
+  }
+  for (const e of t.edges) {
+    if (e.kind === 'fip-target' && keep.has(e.target)) keep.add(e.source);
+  }
+  return keep;
+}

@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildMock } from '../../mock-provider/src/server';
-import { buildTopology, nodeId, pathToOutside, routerSubgraph, type Topology } from '../src/topology';
+import { buildTopology, networkSubgraph, nodeId, pathToOutside, routerSubgraph, type Topology } from '../src/topology';
 
 // Build the graph from the seeded mock provider: the same data the UI sees.
 let topo: Topology;
@@ -68,5 +68,16 @@ describe('buildTopology', () => {
     expect(r.has(node('db-01').id)).toBe(true);
     expect(r.has(node('public-vlan100').id)).toBe(true);
     expect(r.has(node('web-01').id)).toBe(false);
+  });
+
+  it('cuts the subgraph of one network', () => {
+    const n = networkSubgraph(topo, node('web-tier').id);
+    expect(n.has(node('web-01').id)).toBe(true);
+    expect(n.has(node('edge-router').id)).toBe(true);
+    expect(n.has(node('external-flat').id)).toBe(true);
+    expect(n.has(node('db-tier').id)).toBe(false);
+    expect(n.has(node('db-01').id)).toBe(false);
+    const fips = topo.edges.filter((e) => e.kind === 'fip-target' && e.target === node('web-01').id).map((e) => e.source);
+    for (const f of fips) expect(n.has(f)).toBe(true);
   });
 });

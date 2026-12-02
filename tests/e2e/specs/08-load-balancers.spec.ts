@@ -60,6 +60,14 @@ test.describe('Load balancers', () => {
     await w.getByRole('button', { name: 'Next' }).click();
     await expect(w.getByTestId('wiz-review-json')).toContainText('"protocol_port": 8080');
     await shot(page, S, '10-wizard-review');
+    await w.getByTestId('wiz-view-scheme').click();
+    await expect(w.getByTestId('topology-canvas')).toHaveAttribute('data-ready', 'true');
+    const scheme = await page.evaluate(() => (window as any).__ovnCy.nodes().map((n: any) => n.data('label')) as string[]);
+    expect(scheme).toEqual(expect.arrayContaining(['app-lb', 'app-01', 'app-02', 'app-tier']));
+    expect(scheme).not.toContain('web-01');
+    await shot(page, S, '10b-wizard-review-scheme');
+    await w.getByTestId('wiz-view-json').click();
+    await expect(w.getByTestId('wiz-review-json')).toBeVisible();
     await w.getByRole('button', { name: 'Create' }).click();
     await expect(page.getByTestId('page-title')).toHaveText('app-lb');
     await expect(page.getByTestId('toasts')).toContainText('Load balancer app-lb created');

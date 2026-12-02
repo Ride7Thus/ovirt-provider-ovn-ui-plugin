@@ -105,7 +105,7 @@ export function ProviderLb() {
                   <Thead>
                     <Tr>
                       <Th>{t('pi.resource')}</Th>
-                      <Th modifier="nowrap">{t('pi.project', { id: (quotas.data.projectId ?? '').slice(0, 8) })}</Th>
+                      <Th modifier="nowrap">{t('pi.current')}</Th>
                       <Th>{t('pi.default')}</Th>
                     </Tr>
                   </Thead>
