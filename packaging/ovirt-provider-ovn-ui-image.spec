@@ -63,8 +63,10 @@ fi
 %{_datadir}/%{service}/image.tar
 
 %changelog
-* Wed Dec 02 2026 Ride7Thus <noreply@example.com> - %{ui_version}-1
+* Wed Dec 02 2026 Ride7Thus <dred924@gmail.com> - 0.1.1-1
+- Image of version 0.1.1
+* Wed Dec 02 2026 Ride7Thus <dred924@gmail.com> - 0.1.0-1
 - Load the image into docker when it runs the UI (-docker plugin package)
 - No quadlet drop-in: the units use the short image name
-* Sun Nov 29 2026 Ride7Thus <noreply@example.com> - %{ui_version}-1
+* Sun Nov 29 2026 Ride7Thus <dred924@gmail.com> - 0.1.0-1
 - Container image of ovirt-provider-ovn-ui for offline installation
