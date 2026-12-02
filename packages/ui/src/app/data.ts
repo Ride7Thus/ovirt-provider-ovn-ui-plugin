@@ -48,7 +48,12 @@ export function useSecurityGroups() {
   return useList<SecurityGroup>(keys.securityGroups, async () => (await api.network.GET('/security-groups')).data!.security_groups);
 }
 
-/** VMs from the engine (names for ports' device_id). Optional: errors leave the map empty. */
+/**
+ * VMs from the engine (names for ports' device_id). byId has each VM under
+ * its own id and under the ids of its vNICs: ports the engine creates carry
+ * the vNIC id, ports made in this UI the VM id. Optional: errors leave the
+ * map empty.
+ */
 export function useVms() {
   const { state } = useAuth();
   const token = state.status === 'ready' ? state.token : '';
@@ -63,7 +68,7 @@ export function useVms() {
     retry: false,
     refetchInterval: interval ? interval * 3 : false,
   });
-  const byId = new Map<string, EngineVm>((q.data ?? []).map((v) => [v.id, v]));
+  const byId = new Map<string, EngineVm>((q.data ?? []).flatMap((v) => [v.id, ...(v.nics ?? [])].map((id) => [id, v] as const)));
   return { ...q, byId };
 }
 

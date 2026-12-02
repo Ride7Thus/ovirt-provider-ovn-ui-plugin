@@ -40,6 +40,7 @@ it from there). Releases are git tags `v<version>` with a GitHub release.
 ```sh
 make typecheck lint test        # TypeScript, ESLint, vitest
 make e2e                        # Playwright against the mock provider, compared with screenshots/
+make e2e-browsers               # @browsers tests (pointer, iframe, postMessage) in Firefox and WebKit
 make screenshots                # re-take screenshots/ and rebuild screenshots/index.html
 make e2e-real                   # against a real provider (../ovirt-provider-ovn) + OVN, in compose
 make rpm                        # RPMs in a CentOS Stream 9 container

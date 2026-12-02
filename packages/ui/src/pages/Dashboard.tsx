@@ -90,7 +90,7 @@ export function Dashboard() {
   const lbs = lbOn ? (lb.lbs.data ?? []) : [];
 
   const vmPorts = ps.filter((p) => !isServicePort(p));
-  const vmIds = new Set(vmPorts.map((p) => p.device_id).filter((id): id is string => !!id && vms.byId.has(id)));
+  const vmIds = new Set(vmPorts.map((p) => vms.byId.get(p.device_id ?? '')?.id).filter((id): id is string => !!id));
   const vmUp = [...vmIds].filter((id) => vms.byId.get(id)?.status === 'up').length;
   const subnetByNet = new Set(subs.map((s) => s.network_id));
   const ifaces = routerInterfaces(ps);

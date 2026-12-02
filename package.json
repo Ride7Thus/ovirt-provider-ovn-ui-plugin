@@ -1,6 +1,6 @@
 {
   "name": "ovirt-provider-ovn-ui",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "oVirt UI plugin and web UI for ovirt-provider-ovn (Networking, Identity, Load Balancer APIs)",
   "license": "GPL-2.0-or-later",

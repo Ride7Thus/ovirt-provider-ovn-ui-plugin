@@ -4,10 +4,12 @@
 // X-Auth-Token; the BFF neither validates nor stores it. Request bodies are
 // forwarded as they are.
 //
-// /api/engine/vms: names, status, cluster and host of the VMs behind ports'
-// device_id. Not with ?follow=cluster,host: the engine answers 500 for the
-// whole list when following one link fails. Clusters and hosts are joined by
-// id instead and are optional: only the VM names matter for the topology.
+// /api/engine/vms: names, status, cluster, host and vNIC ids of the VMs. The
+// engine creates provider ports with device_id = vNIC id, so the vNICs of
+// every VM are read as well (/vms/{id}/nics, a few at a time). Not with
+// ?follow: the engine answers 500 for the whole list when following one link
+// fails. Clusters, hosts and vNICs are joined by id and optional: a failure
+// leaves them out, the VM names stay.
 //
 // /api/capabilities: which APIs are usable (the load balancer API is off with
 // octavia-port = 0). Cached per token: the probe needs no token, but the mock
@@ -27,6 +29,23 @@ interface VmView {
   status: string;
   cluster?: string;
   host?: string;
+  nics: string[];
+}
+
+const NIC_CONCURRENCY = 8;
+
+/** Runs fn over items with at most `limit` calls at a time. */
+async function mapLimit<A, B>(items: A[], limit: number, fn: (a: A) => Promise<B>): Promise<B[]> {
+  const out: B[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
 }
 
 export function buildApp(cfg: Config): FastifyInstance {
@@ -109,12 +128,24 @@ export function buildApp(cfg: Config): FastifyInstance {
     };
     try {
       const [json, clusters, hosts] = await Promise.all([get('vms'), namesOf('clusters', 'cluster'), namesOf('hosts', 'host')]);
-      const vms: VmView[] = (json.vm ?? []).map((v) => ({
+      const list = json.vm ?? [];
+      let nicErrors = 0;
+      const nics = await mapLimit(list, NIC_CONCURRENCY, async (v) => {
+        try {
+          return ((await get(`vms/${encodeURIComponent(v.id)}/nics`)).nic ?? []).map((n) => n.id as string);
+        } catch {
+          nicErrors++;
+          return [];
+        }
+      });
+      if (nicErrors) req.log.warn({ failed: nicErrors, vms: list.length }, 'engine vNICs not available for some VMs');
+      const vms: VmView[] = list.map((v, i) => ({
         id: v.id,
         name: v.name,
         status: v.status,
         cluster: v.cluster?.name ?? clusters.get(v.cluster?.id),
         host: v.host?.name ?? hosts.get(v.host?.id),
+        nics: nics[i],
       }));
       vmCache.set(key, { at: Date.now(), vms });
       if (vmCache.size > 100) vmCache.delete(vmCache.keys().next().value as string);

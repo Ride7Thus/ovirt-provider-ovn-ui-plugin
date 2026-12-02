@@ -16,6 +16,8 @@ jobs:
         run: make lint typecheck test
       - name: Playwright against the mock provider (screenshots compared with screenshots/)
         run: make e2e
+      - name: Interaction tests (@browsers) in Firefox and WebKit
+        run: make e2e-browsers
       - name: Contract coverage (every operationId of contracts/*.yaml)
         run: make coverage
       - name: Upload the Playwright report

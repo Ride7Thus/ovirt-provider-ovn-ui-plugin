@@ -163,7 +163,10 @@ systemctl enable %{service}.service >/dev/null 2>&1 || :
 %{_unitdir}/%{service}.service
 
 %changelog
-* Wed Dec 02 2026 Ride7Thus <noreply@example.com> - %{ui_version}-1
+* Wed Dec 02 2026 Ride7Thus <noreply@example.com> - 0.1.1-1
+- VM names for ports of the engine (device_id = vNIC id)
+- Column resizing in WebKit browsers; column separators always visible
+* Wed Dec 02 2026 Ride7Thus <noreply@example.com> - 0.1.0-1
 - Packages per container engine: -podman (quadlet) and -docker
 - Local image name without registry
 - License GPLv2+, as ovirt-provider-ovn

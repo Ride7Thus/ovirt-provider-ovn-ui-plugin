@@ -23,7 +23,14 @@ beforeAll(async () => {
     floatingips: (await get('/network/v2.0/floatingips')).floatingips,
     loadbalancers: lbs,
     members,
-    vms: (await get('/engine/ovirt-engine/api/vms')).vm.map((v: any) => ({ id: v.id, name: v.name, status: v.status })),
+    vms: await Promise.all(
+      (await get('/engine/ovirt-engine/api/vms')).vm.map(async (v: any) => ({
+        id: v.id,
+        name: v.name,
+        status: v.status,
+        nics: (await get(`/engine/ovirt-engine/api/vms/${v.id}/nics`)).nic.map((n: any) => n.id),
+      })),
+    ),
   });
 });
 

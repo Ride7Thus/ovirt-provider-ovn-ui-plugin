@@ -2,7 +2,7 @@
 //   /network/<ver>/...   Networking API      (real provider: :9696/v2.0)
 //   /identity/<ver>/...  Identity API        (real provider: :35357/v2.0)
 //   /lb/<ver>/...        Load Balancer API   (real provider: :9876/v2)
-//   /engine/ovirt-engine/api/{vms,clusters,hosts}   fake engine REST API
+//   /engine/ovirt-engine/api/{vms,vms/:id/nics,clusters,hosts}   fake engine REST API
 //   /__mock/...          test control: sessions, faults, call log
 // Every request and response is validated against contracts/*.yaml; any
 // violation is recorded and served by GET /__mock/calls.
@@ -16,7 +16,7 @@ import { Contracts, type ApiName } from './contracts';
 import { identityHandlers } from './identity';
 import { lbHandlers } from './lb';
 import { networkHandlers, type Handler } from './network';
-import { engineClusters, engineHosts, engineVms } from './engine';
+import { engineClusters, engineHosts, engineVmNics, engineVms } from './engine';
 import { seed, SCENARIOS } from './seed';
 import { HttpError, Session, TITLES } from './state';
 
@@ -138,19 +138,20 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     app.all(`/${api}/*`, apiRoute(api));
   }
 
-  const engineList = (name: string, body: (s: Session) => unknown) =>
-    app.get(`/engine/ovirt-engine/api/${name}`, async (req, reply) => {
+  const engineList = (path: string, op: string, body: (s: Session, params: Record<string, string>) => unknown) =>
+    app.get(`/engine/ovirt-engine/api/${path}`, async (req, reply) => {
       const auth = String(req.headers.authorization ?? '');
       const s = sessions.get(auth.replace(/^Bearer\s+/i, ''));
       if (!s) return reply.code(401).send({ detail: 'Unauthorized' });
       if ((req.query as { follow?: string }).follow) return reply.code(400).send({ detail: 'follow is not expected' });
-      const op = `engine:list${name[0]!.toUpperCase()}${name.slice(1)}`;
-      calls.set(op, (calls.get(op) ?? 0) + 1);
-      return body(s);
+      calls.set(`engine:${op}`, (calls.get(`engine:${op}`) ?? 0) + 1);
+      const res = body(s, req.params as Record<string, string>);
+      return res ?? reply.code(404).send({ detail: 'Entity not found' });
     });
-  engineList('vms', engineVms);
-  engineList('clusters', engineClusters);
-  engineList('hosts', engineHosts);
+  engineList('vms', 'listVms', engineVms);
+  engineList('vms/:id/nics', 'listVmNics', (s, p) => engineVmNics(s, p.id));
+  engineList('clusters', 'listClusters', engineClusters);
+  engineList('hosts', 'listHosts', engineHosts);
 
   app.post('/__mock/sessions', async (req) => {
     const scenario = ((req.body as { scenario?: string }) ?? {}).scenario ?? 'default';

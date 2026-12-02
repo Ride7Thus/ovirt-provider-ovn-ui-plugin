@@ -12,6 +12,7 @@ make dev             # mock provider + BFF + Vite (HMR) + fake WebAdmin
 make test            # unit tests (vitest)
 make lint typecheck
 make e2e             # Playwright against the mock, compared with screenshots/
+make e2e-browsers    # the @browsers interaction tests in Firefox and WebKit
 make screenshots     # re-take screenshots/ and build screenshots/index.html
 make coverage        # contract coverage of the e2e run -> tests/e2e/COVERAGE.md
 make run CMD="..."   # anything else inside the dev container

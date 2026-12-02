@@ -132,7 +132,7 @@ test.describe('Topology', () => {
     await expect(page.getByTestId('topology-panel')).toContainText('203.0.113.10');
   });
 
-  test('hide VMs, hide one node and show it again', async ({ page, openApp }) => {
+  test('hide VMs, hide one node and show it again', { tag: '@browsers' }, async ({ page, openApp }) => {
     await openApp('/topology');
     await ready(page);
     await page.locator('#topo-vms').uncheck();

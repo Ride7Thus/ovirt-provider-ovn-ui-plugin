@@ -40,7 +40,7 @@ RUN = $(ENGINE) run --rm $(TTY) $(USER_FLAGS) \
 	-v $(CURDIR):/work:z $(NM_VOLUMES) \
 	-w /work $(RUN_FLAGS) $(DEV_IMAGE)
 
-.PHONY: help dev-image deps gen contracts-sync typecheck lint test e2e screenshots \
+.PHONY: help dev-image deps gen contracts-sync typecheck lint test e2e e2e-browsers screenshots \
 	coverage dev shell run build image image-tar rpm srpm e2e-real clean
 
 help:
@@ -75,6 +75,10 @@ test: ## Unit tests (vitest)
 
 e2e: ## Playwright tests against the mock provider, compared with screenshots/
 	$(RUN) sh -c 'npm run build && npm run e2e'
+
+e2e-browsers: ## The @browsers tests (interaction) in Firefox and WebKit, without screenshot comparison
+	$(RUN) sh -c 'npm run build && npx playwright install --with-deps firefox webkit >/dev/null && \
+		for b in firefox webkit; do PW_BROWSER=$$b npx playwright test -c tests/e2e/playwright.config.ts --grep @browsers --ignore-snapshots || exit 1; done'
 
 screenshots: ## Re-take all screenshots into screenshots/ and build screenshots/index.html
 	$(RUN) sh -c 'npm run build && npm run screenshots'

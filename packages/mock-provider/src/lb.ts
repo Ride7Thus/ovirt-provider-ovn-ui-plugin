@@ -128,7 +128,7 @@ function memberStatus(s: Session, lb: LbModel, p: PoolM, m: MemberM): Status {
   if (!hm || !hm.admin_state_up) return 'NO_MONITOR';
   const port = portOfAddress(s, m.address);
   if (!port) return 'ERROR';
-  const vm = port.device_id ? s.vms.get(port.device_id) : undefined;
+  const vm = s.vmOf(port.device_id);
   if (vm && vm.status !== 'up') return 'ERROR';
   return 'ONLINE';
 }
@@ -778,7 +778,7 @@ function create(s: Session, op: string, body: unknown, params: Record<string, st
 export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
   const vmIp = (name: string) => {
     const vm = [...s.vms.values()].find((v) => v.name === name)!;
-    return [...s.ports.values()].find((p) => p.device_id === vm.id)!.fixed_ips[0].ip_address!;
+    return [...s.ports.values()].find((p) => s.vmOf(p.device_id) === vm)!.fixed_ips[0].ip_address!;
   };
   create(s, 'createLoadBalancer', {
     loadbalancer: {

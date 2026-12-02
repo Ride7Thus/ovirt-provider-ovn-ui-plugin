@@ -507,16 +507,16 @@ body {
   background: #fff;
 }
 
-/* resizable columns: a grip on the right edge of each header */
-.ovn-table thead th.ovn-th-resizable .pf-v5-c-table__text {
-  position: static;
-}
+/* resizable columns: a grip on the right edge of each header, shown as the
+   column separator (like the WebAdmin grids). It stays inside its header:
+   each sticky header cell is a stacking context, and in WebKit the next cell
+   covers anything that sticks out. */
 .ovn-col-resize {
   position: absolute;
   top: 0;
-  right: -3px;
+  right: 0;
   bottom: 0;
-  width: 7px;
+  width: 9px;
   cursor: col-resize;
   z-index: 2;
   touch-action: none;
@@ -524,17 +524,16 @@ body {
 .ovn-col-resize::after {
   content: '';
   position: absolute;
-  top: 25%;
-  bottom: 25%;
-  left: 3px;
-  border-left: 1px solid transparent;
+  top: 20%;
+  bottom: 20%;
+  right: 0;
+  border-right: 1px solid var(--pf-v5-global--BorderColor--100);
 }
-.ovn-table thead th:hover .ovn-col-resize::after,
-.ovn-col-resizing .ovn-col-resize::after {
-  border-left-color: var(--pf-v5-global--BorderColor--100);
-}
-.ovn-col-resize:hover::after {
-  border-left: 2px solid var(--pf-v5-global--primary-color--100);
+.ovn-col-resize:hover::after,
+.ovn-col-resizing .ovn-col-resize:active::after {
+  top: 0;
+  bottom: 0;
+  border-right: 3px solid var(--pf-v5-global--primary-color--100);
 }
 .ovn-table-fixed {
   table-layout: fixed;
