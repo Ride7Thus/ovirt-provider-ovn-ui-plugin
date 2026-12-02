@@ -54,7 +54,7 @@ describe('bff', () => {
   });
   it('reports capabilities', async () => {
     const r = await bff.inject({ method: 'GET', url: '/api/capabilities' });
-    expect(r.json()).toMatchObject({ lb: true, engine: true });
+    expect(r.json()).toMatchObject({ lb: true, engine: true, build: { commit: 'dev', date: '' } });
   });
   it('answers 502 when the provider is down', async () => {
     const down = buildApp(loadConfig({ PROVIDER_NETWORK_URL: 'http://127.0.0.1:1/v2.0', LOG_LEVEL: 'silent' }));

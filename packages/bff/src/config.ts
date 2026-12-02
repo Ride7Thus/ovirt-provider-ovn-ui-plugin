@@ -15,6 +15,7 @@ export interface Config {
   vmCacheSeconds: number;
   timeoutMs: number;
   version: string;
+  build: { commit: string; date: string };
   logLevel: string;
 }
 
@@ -33,6 +34,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     vmCacheSeconds: Number(env.VM_CACHE_SECONDS ?? 30),
     timeoutMs: Number(env.UPSTREAM_TIMEOUT_MS ?? 30000),
     version: env.APP_VERSION ?? '0.0.0-dev',
+    build: { commit: env.APP_COMMIT || 'dev', date: env.APP_BUILD_DATE || '' },
     logLevel: env.LOG_LEVEL ?? 'info',
   };
 }

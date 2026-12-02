@@ -13,6 +13,10 @@ DEV_IMAGE ?= localhost/ovirt-provider-ovn-ui-dev:$(PLAYWRIGHT_VERSION)
 # local image name without registry (podman stores it as localhost/...); the
 # units on the engine use the same name. To publish: make image IMAGE=<registry>/...
 IMAGE ?= ovirt-provider-ovn-ui:$(VERSION)
+# build of the image: commit (-dirty with uncommitted changes) and UTC date
+COMMIT := $(shell git describe --always --dirty --abbrev=7 2>/dev/null || echo unknown)
+BUILD_DATE := $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
+BUILD_ARGS = --build-arg APP_VERSION=$(VERSION) --build-arg APP_COMMIT=$(COMMIT) --build-arg APP_BUILD_DATE=$(BUILD_DATE)
 NODE_MODULES_VOLUME ?= ovirt-provider-ovn-ui-node-modules
 PROVIDER_SRC ?= ../ovirt-provider-ovn
 
@@ -92,14 +96,14 @@ build: ## Build UI and BFF
 	$(RUN) npm run build
 
 image: ## Build the production image $(IMAGE) (also tagged :latest)
-	$(ENGINE) build --build-arg APP_VERSION=$(VERSION) -t $(IMAGE) -t $(firstword $(subst :, ,$(IMAGE))):latest -f container/Containerfile .
+	$(ENGINE) build $(BUILD_ARGS) -t $(IMAGE) -t $(firstword $(subst :, ,$(IMAGE))):latest -f container/Containerfile .
 
 LOCAL_IMAGE := localhost/ovirt-provider-ovn-ui:$(VERSION)
 PLATFORM ?=
 
 image-tar: ## Image tarball for the offline -image RPM (PLATFORM=linux/amd64 to cross-build)
 	mkdir -p dist
-	$(ENGINE) build $(if $(PLATFORM),--platform $(PLATFORM)) --build-arg APP_VERSION=$(VERSION) \
+	$(ENGINE) build $(if $(PLATFORM),--platform $(PLATFORM)) $(BUILD_ARGS) \
 		-t $(LOCAL_IMAGE) -f container/Containerfile .
 	$(ENGINE) save -o dist/ovirt-provider-ovn-ui-image.tar $(LOCAL_IMAGE)
 

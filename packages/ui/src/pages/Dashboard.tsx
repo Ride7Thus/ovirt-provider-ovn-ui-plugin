@@ -57,6 +57,14 @@ const SEV_ICON: Record<Severity, ComponentType<{ className?: string }>> = {
 const SEV_CLASS: Record<Severity, string> = { danger: 'ovn-status-down', warning: 'ovn-status-warn', info: 'ovn-status-unknown' };
 const MAX_WARNINGS = 10;
 
+/** "1a2b3c4, 2026-11-29 10:00 UTC" (the date of the image build, when known) */
+function buildText(b: { commit: string; date: string } | undefined) {
+  if (!b) return '—';
+  const d = b.date ? new Date(b.date) : null;
+  const date = d && !isNaN(d.getTime()) ? `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC` : '';
+  return [b.commit, date].filter(Boolean).join(', ');
+}
+
 export function Dashboard() {
   const { t } = useT();
   const caps = useCapabilities();
@@ -292,6 +300,22 @@ export function Dashboard() {
                   {apiRow(t('provider.lbApi'), caps.isLoading ? undefined : caps.data?.lb, t('provider.reachable'), t('provider.disabled'))}
                   {apiRow(t('provider.engineApi'), vms.isLoading ? undefined : vms.isSuccess)}
                 </List>
+                {caps.data && (
+                  <List isPlain className="ovn-app-version" data-testid="app-version">
+                    <ListItem>
+                      <Flex spaceItems={{ default: 'spaceItemsSm' }}>
+                        <FlexItem style={{ minWidth: 190 }}>{t('dash.uiVersion')}</FlexItem>
+                        <FlexItem className="ovn-mono">{caps.data.version}</FlexItem>
+                      </Flex>
+                    </ListItem>
+                    <ListItem>
+                      <Flex spaceItems={{ default: 'spaceItemsSm' }}>
+                        <FlexItem style={{ minWidth: 190 }}>{t('dash.uiBuild')}</FlexItem>
+                        <FlexItem className="ovn-mono">{buildText(caps.data.build)}</FlexItem>
+                      </Flex>
+                    </ListItem>
+                  </List>
+                )}
                 <p style={{ marginTop: 8 }}>
                   <Link to="/provider">{t('nav.providerInfo')}</Link>
                 </p>

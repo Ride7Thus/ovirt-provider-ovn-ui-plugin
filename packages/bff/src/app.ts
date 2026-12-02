@@ -153,10 +153,10 @@ export function buildApp(cfg: Config): FastifyInstance {
       capsCache.set(ckey, caps);
       if (capsCache.size > 100) capsCache.delete(capsCache.keys().next().value as string);
     }
-    return { version: cfg.version, lb: caps.lb, engine: !!cfg.engineUrl };
+    return { version: cfg.version, build: cfg.build, lb: caps.lb, engine: !!cfg.engineUrl };
   });
 
-  app.get('/healthz', async () => ({ ok: true, version: cfg.version }));
+  app.get('/healthz', async () => ({ ok: true, version: cfg.version, build: cfg.build }));
 
   if (cfg.staticDir && existsSync(cfg.staticDir)) {
     app.register(fastifyStatic, { root: cfg.staticDir, index: ['index.html'], cacheControl: true, maxAge: '1h' });

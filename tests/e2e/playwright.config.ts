@@ -47,6 +47,8 @@ export default defineConfig({
         `ENGINE_URL=${MOCK}/engine/ovirt-engine`,
         'STATIC_DIR=packages/ui/dist',
         'APP_VERSION=0.1.0-test',
+        'APP_COMMIT=1a2b3c4',
+        'APP_BUILD_DATE=2026-11-29T10:00:00Z',
         'VM_CACHE_SECONDS=0',
         'LOG_LEVEL=warn',
         'node packages/bff/dist/server.js',

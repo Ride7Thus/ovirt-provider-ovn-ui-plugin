@@ -510,6 +510,8 @@ export const ru: Partial<Record<MessageKey, string>> = {
   'dash.wPortDown': 'Порт {name} ВМ {vm} выключен.',
   'dash.wMore': '… и ещё {n}',
   'dash.services': 'Провайдер',
+  'dash.uiVersion': 'Версия OVN UI',
+  'dash.uiBuild': 'Сборка',
   'dash.lbStatus': 'Балансировщики по состоянию',
   'dash.topology': 'Топология',
   'dash.openTopology': 'Открыть топологию сети',

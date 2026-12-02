@@ -84,6 +84,8 @@ export interface EngineVm {
 /** GET /api/capabilities of the BFF. */
 export interface Capabilities {
   version: string;
+  /** commit (with -dirty for uncommitted changes) and UTC date of the image build */
+  build: { commit: string; date: string };
   lb: boolean;
   engine: boolean;
 }

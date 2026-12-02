@@ -43,6 +43,8 @@ export default defineConfig({
         `ENGINE_URL=${PROXY}/engine/ovirt-engine`,
         'STATIC_DIR=packages/ui/dist',
         'APP_VERSION=0.1.0-e2e-real',
+        'APP_COMMIT=1a2b3c4',
+        'APP_BUILD_DATE=2026-11-29T10:00:00Z',
         'LOG_LEVEL=warn',
         'node packages/bff/dist/server.js',
       ].join(' '),

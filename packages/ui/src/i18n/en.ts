@@ -536,6 +536,8 @@ export const en = {
   'dash.wPortDown': 'Port {name} of {vm} is down.',
   'dash.wMore': '… and {n} more',
   'dash.services': 'Provider',
+  'dash.uiVersion': 'OVN UI version',
+  'dash.uiBuild': 'Build',
   'dash.lbStatus': 'Load balancers by status',
   'dash.topology': 'Topology',
   'dash.openTopology': 'Open the network topology',
