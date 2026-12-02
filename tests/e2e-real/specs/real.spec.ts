@@ -275,15 +275,15 @@ test('more networking: edit network, subnet on its own, router lifecycle, FIP an
   await expect(rd.locator('#gw-ip')).toHaveValue('');
   await rd.getByTestId('dialog-ok').click();
   await expect(page.getByTestId('list-routers').getByRole('row').filter({ hasText: n('tmp-router') })).toContainText(/external-flat 203\.0\.113\.\d+/);
-  // no renames (provider-issues #13); disabling shows INACTIVE (#14)
+  // rename and disable in one PUT (provider-issues #13, #14)
   await selectRow(page, 'routers', n('tmp-router'));
   await page.getByTestId('action-edit').click();
-  await expect(dialog(page, 'router').locator('#rt-name')).toBeDisabled();
+  await dialog(page, 'router').locator('#rt-name').fill(n('tmp-router2'));
   await dialog(page, 'router').locator('#rt-enabled').uncheck();
   await dialog(page, 'router').getByTestId('dialog-ok').click();
-  const disabled = page.getByTestId('list-routers').getByRole('row').filter({ hasText: n('tmp-router') });
-  await expect(disabled.locator('[data-status="down"]')).toHaveCount(1);
-  // still selected; no interfaces, so it can be removed with its gateway
+  const renamed = page.getByTestId('list-routers').getByRole('row').filter({ hasText: n('tmp-router2') });
+  await expect(renamed.locator('[data-status="down"]')).toHaveCount(1);
+  // still selected after the rename; no interfaces, so it can be removed with its gateway
   await page.getByTestId('action-remove').click();
   await dialog(page, 'remove-router').getByTestId('dialog-ok').click();
   await expect(page.getByTestId('list-routers')).not.toContainText(n('tmp-router'));

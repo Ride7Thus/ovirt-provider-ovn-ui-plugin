@@ -540,5 +540,4 @@ export const ru: Partial<Record<MessageKey, string>> = {
   'topo.lbMember': 'Участник LB',
   'topo.mini': 'Нажмите на узел, чтобы открыть его в топологии.',
   'port.ownerLocalnet': 'Выход в {physnet}',
-  'rt.renameUnsupported': 'Переименование отключено: провайдер теряет переименованный маршрутизатор до своего перезапуска (provider-issues #13).',
 };

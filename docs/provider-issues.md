@@ -2,7 +2,7 @@
 
 Behaviour the UI works around, and contract drift, found while building the UI
 (`make e2e-real` checks against the real provider). Items marked **fixed** were
-fixed in `../ovirt-provider-ovn` (PR #5, 17b8ec90) and the UI and the mock follow
+fixed in `../ovirt-provider-ovn` (PR #5, 17b8ec90; PR #6, 8d25ac07) and the UI and the mock follow
 the fixed behaviour.
 
 | # | Area | Issue | UI workaround |
@@ -18,8 +18,8 @@ the fixed behaviour.
 | 10 | contracts/routers | Not in `network-v2.yaml`: with an external gateway the provider adds a default route (`0.0.0.0/0` via the gateway subnet's gateway) that is listed in `routes`, and `PUT routes` replaces the static routes, so a client that leaves it out removes the router's default route. The default-route check only applies when the same request sets `external_gateway_info`. Found by `make e2e-real`. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
 | 11 | routers | `PUT /routers/{id}/remove_router_interface` with `subnet_id` removes the interface and then answers 500 "Object of type UUID is not JSON serializable": `_delete_router_interface_by_subnet()` returns the OVSDB row uuid of the LSP as `port_id` instead of the port id (the LSP name). Found by `make e2e-real`. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
 | 12 | security groups | Rule `description` is lost: `ovndb/acls.py` `get_acl_external_ids()` stores it under `description`, `SecurityGroupRuleMapper` reads `ovirt_rule_description`, so every rule comes back with `description: null`. Found by `make e2e-real`. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
-| 13 | routers | **Critical.** `PUT /routers/{id}` that changes `name` applies it in OVN, answers 404, and from then on the router is missing from `GET /routers` and `GET /routers/{id}` answers 404, until the provider restarts (its IDL cache loses the row). Meanwhile `GET /routers/<new name>` finds it. Not a regression (7f13f070 too). | the edit dialog does not offer renames (`ROUTER_RENAME_SUPPORTED = false`); `putRouter()` re-reads after a 404 |
-| 14 | routers | `status` is wrong: `RouterMapper.row2rest()` tests `if row.enabled`, but `enabled` is an OVSDB optional (a list), so `[False]` gives `ACTIVE` and an unset `enabled` (`[]`, enabled) gives `INACTIVE`. | the UI shows ACTIVE/INACTIVE from `admin_state_up` |
+| 13 | routers | **Critical.** `PUT /routers/{id}` that changes `name` applies it in OVN, answers 404, and from then on the router is missing from `GET /routers` and `GET /routers/{id}` answers 404, until the provider restarts (its IDL cache loses the row). Meanwhile `GET /routers/<new name>` finds it. Not a regression (7f13f070 too). | **fixed** in the provider (8d25ac07) |
+| 14 | routers | `status` is wrong: `RouterMapper.row2rest()` tests `if row.enabled`, but `enabled` is an OVSDB optional (a list), so `[False]` gives `ACTIVE` and an unset `enabled` (`[]`, enabled) gives `INACTIVE`. | **fixed** in the provider (8d25ac07) |
 | 7 | docs | `docs/provider_api_description.adoc` still lists SNAT/DNAT and floating IPs as not implemented. | — |
 
 ## Behaviour confirmed against the real provider (make e2e-real)

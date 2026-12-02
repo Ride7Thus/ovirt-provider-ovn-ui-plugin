@@ -82,30 +82,46 @@ export function buildApp(cfg: Config): FastifyInstance {
     const key = createHash('sha256').update(token).digest('hex');
     const hit = vmCache.get(key);
     if (hit && Date.now() - hit.at < cfg.vmCacheSeconds * 1000) return { vms: hit.vms };
-    try {
-      const res = await request(`${cfg.engineUrl}/api/vms?follow=cluster,host`, {
+    const get = async (name: string) => {
+      const res = await request(`${cfg.engineUrl}/api/${name}`, {
         headers: { accept: 'application/json', authorization: `Bearer ${token}`, version: '4' },
         dispatcher,
       });
       const text = await res.body.text();
-      if (res.statusCode >= 400) {
-        return reply.code(res.statusCode === 401 ? 403 : 502).send(errorBody(502, `The engine answered ${res.statusCode}`, 'Bad Gateway'));
+      if (res.statusCode >= 400) throw new EngineError(res.statusCode, `${cfg.engineUrl}/api/${name}`, text);
+      return JSON.parse(text || '{}') as Record<string, any[] | undefined>;
+    };
+    // no ?follow=cluster,host: the engine answers 500 for the whole list when
+    // following one link fails; clusters and hosts are joined by id instead
+    // and are optional (only the VM names matter for the topology)
+    const namesOf = async (name: string, key: string) => {
+      try {
+        return new Map(((await get(name))[key] ?? []).map((x) => [x.id as string, x.name as string]));
+      } catch (e) {
+        req.log.warn({ err: e }, `engine ${name} not available`);
+        return new Map<string, string>();
       }
-       
-      const json = JSON.parse(text || '{}') as { vm?: any[] };
+    };
+    try {
+      const [json, clusters, hosts] = await Promise.all([get('vms'), namesOf('clusters', 'cluster'), namesOf('hosts', 'host')]);
       const vms: VmView[] = (json.vm ?? []).map((v) => ({
         id: v.id,
         name: v.name,
         status: v.status,
-        cluster: v.cluster?.name,
-        host: v.host?.name,
+        cluster: v.cluster?.name ?? clusters.get(v.cluster?.id),
+        host: v.host?.name ?? hosts.get(v.host?.id),
       }));
       vmCache.set(key, { at: Date.now(), vms });
       if (vmCache.size > 100) vmCache.delete(vmCache.keys().next().value as string);
       return { vms };
     } catch (e) {
+      if (e instanceof EngineError) {
+        req.log.warn({ status: e.status, url: e.url, body: e.body.slice(0, 500) }, 'engine answered an error');
+        const code = e.status === 401 ? 403 : 502;
+        return reply.code(code).send(errorBody(code, `The engine answered ${e.status} for ${e.url}`, code === 403 ? 'Forbidden' : 'Bad Gateway'));
+      }
       req.log.warn({ err: e }, 'engine request failed');
-      return reply.code(502).send(errorBody(502, 'The engine is not reachable', 'Bad Gateway'));
+      return reply.code(502).send(errorBody(502, `The engine is not reachable at ${cfg.engineUrl}: ${describeError(e)}`, 'Bad Gateway'));
     }
   });
 
@@ -150,4 +166,25 @@ export function buildApp(cfg: Config): FastifyInstance {
     });
   }
   return app;
+}
+
+/** "fetch failed" says nothing: undici keeps the reason (TLS, DNS, refused) in `cause`. */
+export function describeError(e: unknown): string {
+  const parts: string[] = [];
+  for (let cur: unknown = e; cur && parts.length < 3; cur = (cur as { cause?: unknown }).cause) {
+    const { code, message } = cur as { code?: string; message?: string };
+    const text = [code, message].filter(Boolean).join(' ');
+    if (text && !parts.includes(text)) parts.push(text);
+  }
+  return parts.join(': ') || String(e);
+}
+
+class EngineError extends Error {
+  constructor(
+    readonly status: number,
+    readonly url: string,
+    readonly body: string,
+  ) {
+    super(`engine answered ${status} for ${url}`);
+  }
 }

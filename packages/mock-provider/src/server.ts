@@ -11,7 +11,7 @@ import { Contracts, type ApiName } from './contracts';
 import { identityHandlers } from './identity';
 import { lbHandlers } from './lb';
 import { networkHandlers, type Handler } from './network';
-import { engineVms } from './engine';
+import { engineClusters, engineHosts, engineVms } from './engine';
 import { seed, SCENARIOS } from './seed';
 import { HttpError, Session, TITLES } from './state';
 
@@ -135,13 +135,20 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     app.all(`/${api}/*`, apiRoute(api));
   }
 
-  app.get('/engine/ovirt-engine/api/vms', async (req, reply) => {
-    const auth = String(req.headers.authorization ?? '');
-    const s = sessions.get(auth.replace(/^Bearer\s+/i, ''));
-    if (!s) return reply.code(401).send({ detail: 'Unauthorized' });
-    calls.set('engine:listVms', (calls.get('engine:listVms') ?? 0) + 1);
-    return engineVms(s);
-  });
+  const engineList = (name: string, body: (s: Session) => unknown) =>
+    app.get(`/engine/ovirt-engine/api/${name}`, async (req, reply) => {
+      const auth = String(req.headers.authorization ?? '');
+      const s = sessions.get(auth.replace(/^Bearer\s+/i, ''));
+      if (!s) return reply.code(401).send({ detail: 'Unauthorized' });
+      // the real engine answers 500 when following a link fails, the BFF must not need it
+      if ((req.query as { follow?: string }).follow) return reply.code(400).send({ detail: 'follow is not expected' });
+      const op = `engine:list${name[0]!.toUpperCase()}${name.slice(1)}`;
+      calls.set(op, (calls.get(op) ?? 0) + 1);
+      return body(s);
+    });
+  engineList('vms', engineVms);
+  engineList('clusters', engineClusters);
+  engineList('hosts', engineHosts);
 
   // ---- test control
   app.post('/__mock/sessions', async (req) => {

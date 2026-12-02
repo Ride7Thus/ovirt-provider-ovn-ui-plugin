@@ -566,7 +566,6 @@ export const en = {
   'topo.lbMember': 'LB member',
   'topo.mini': 'Click a node to open it in the topology.',
   'port.ownerLocalnet': 'Uplink to {physnet}',
-  'rt.renameUnsupported': 'Renaming is disabled: the provider loses a renamed router until it restarts (provider-issues #13).',
 };
 
 export type MessageKey = keyof typeof en;

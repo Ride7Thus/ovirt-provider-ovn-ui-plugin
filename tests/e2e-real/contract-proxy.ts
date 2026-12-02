@@ -7,7 +7,7 @@
 //   /network/<ver>/...  -> $PROVIDER_NETWORK   (http://provider:9696)
 //   /identity/<ver>/... -> $PROVIDER_IDENTITY  (http://provider:35357)
 //   /lb/<ver>/...       -> $PROVIDER_LB        (http://provider:9876)
-//   /engine/ovirt-engine/api/vms -> static VMs (the ids the seed uses)
+//   /engine/ovirt-engine/api/{vms,clusters,hosts} -> static VMs (the ids the seed uses)
 import Fastify from 'fastify';
 import { request } from 'undici';
 import { Contracts, type ApiName } from '@ovn-ui/mock-provider/contracts';
@@ -98,9 +98,15 @@ for (const api of ['network', 'identity', 'lb'] as ApiName[]) {
   });
 }
 
+// like the engine without ?follow: clusters and hosts by id, names in their own lists
+const ids = (names: string[]) => new Map([...new Set(names)].map((n, i) => [n, `${i + 1}`]));
+const clusterIds = ids(VMS.map((v) => v.cluster));
+const hostIds = ids(VMS.map((v) => v.host));
 app.get('/engine/ovirt-engine/api/vms', async () => ({
-  vm: VMS.map((v) => ({ id: v.id, name: v.name, status: v.status, cluster: { id: 'c1', name: v.cluster }, host: { id: 'h1', name: v.host } })),
+  vm: VMS.map((v) => ({ id: v.id, name: v.name, status: v.status, cluster: { id: clusterIds.get(v.cluster) }, host: { id: hostIds.get(v.host) } })),
 }));
+app.get('/engine/ovirt-engine/api/clusters', async () => ({ cluster: [...clusterIds].map(([name, id]) => ({ id, name })) }));
+app.get('/engine/ovirt-engine/api/hosts', async () => ({ host: [...hostIds].map(([name, id]) => ({ id, name })) }));
 
 // ---- the control API of the mock, as far as the fixtures use it
 app.post('/__mock/sessions', async () => ({ token: `e2e-real-${String(++sessions).padStart(4, '0')}` }));
