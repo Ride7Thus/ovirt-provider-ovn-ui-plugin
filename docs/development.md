@@ -75,7 +75,7 @@ provider seeded from a scenario (`default`, `empty`, `no-lb`,
 | Path | What |
 |---|---|
 | `container/Containerfile` | production image: SPA + bundled BFF on `ubi9/nodejs-22-minimal`, user 1001 |
-| `packaging/ovirt-provider-ovn-ui-plugin.spec` | noarch RPM: UI plugin, Apache config, quadlet unit, prepare unit/script, `ui.env` |
+| `packaging/ovirt-provider-ovn-ui-plugin.spec` | noarch RPMs `-podman` (quadlet unit) and `-docker` (docker unit): UI plugin, Apache config, prepare unit/script, `ui.env` |
 | `packaging/ovirt-provider-ovn-ui-image.spec` | arch RPM with the image tarball (offline hosts) |
 | `packaging/build-rpm.sh` | `make rpm`: rpmbuild in `quay.io/centos/centos:stream9` |
 

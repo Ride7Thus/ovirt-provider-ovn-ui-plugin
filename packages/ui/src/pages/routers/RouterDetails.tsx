@@ -1,3 +1,6 @@
+// Router details: general, interfaces, static routes, external gateway,
+// floating IPs. Interfaces are removed by port: exact for interfaces made from
+// a subnet and from a port.
 import { Alert, Button, Stack, StackItem, Toolbar, ToolbarContent, ToolbarItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useState } from 'react';
@@ -50,7 +53,6 @@ export function RouterDetails() {
       (
         await api.network.PUT('/routers/{router_id}/remove_router_interface', {
           params: { path: { router_id: r!.id } },
-          // by port: exact for interfaces made from a subnet and from a port
           body: { port_id: i.port.id },
         })
       ).data!,

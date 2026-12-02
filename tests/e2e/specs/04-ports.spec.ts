@@ -24,7 +24,7 @@ test.describe('Ports', () => {
     await expect(page.getByTestId('action-edit')).toHaveAttribute('aria-disabled', 'true');
     await page.getByTestId('action-remove').hover();
     await expect(page.getByRole('tooltip')).toContainText('Managed by the provider');
-    await shot(page, S, '03-service-port-selected', { fullPage: false });
+    await shot(page, S, '03-service-port-selected', { fullPage: false, hover: page.getByTestId('action-remove') });
   });
 
   test('create a port for a VM with a static IP', async ({ page, openApp }) => {
@@ -114,7 +114,6 @@ test.describe('Ports', () => {
     await page.mouse.up();
     const after = (await th.boundingBox())!.width;
     expect(after).toBeGreaterThan(before + 100);
-    // the drag did not sort by the column
     expect(await th.getAttribute('aria-sort')).toBe(sortBefore);
     await shot(page, S, '13-columns-resized');
 

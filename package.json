@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "description": "oVirt UI plugin and web UI for ovirt-provider-ovn (Networking, Identity, Load Balancer APIs)",
-  "license": "Apache-2.0",
+  "license": "GPL-2.0-or-later",
   "type": "module",
   "workspaces": [
     "packages/shared",

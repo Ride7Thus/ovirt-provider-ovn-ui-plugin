@@ -7,7 +7,7 @@ test.describe('Networks', () => {
   test('list', async ({ page, openApp }) => {
     await openApp('/networks');
     const list = page.getByTestId('list-networks');
-    await expect(list.getByRole('row')).toHaveCount(8); // header + 7
+    await expect(list.getByRole('row')).toHaveCount(8);
     await expect(list).toContainText('VLAN 100 · physnet-dc');
     await expect(list).toContainText('edge-router');
     await shot(page, S, '01-list');

@@ -34,9 +34,8 @@ export function useRemoveNetwork(onDone?: () => void) {
   );
 }
 
-/** Ports that block deleting a network (the provider refuses with 409). */
+/** Ports that block deleting a network (the provider refuses with 409); the localnet port of a physical network does not. */
 export function networkPorts(ports: Port[] | undefined, networkId: string): Port[] {
-  // the localnet port of a physical network does not block the removal
   return (ports ?? []).filter((p) => p.network_id === networkId && p.name !== 'localnet_port');
 }
 

@@ -1,3 +1,5 @@
+// New / Edit Security Group. The name is always sent: the provider answers 500
+// to an update without it.
 import { FormGroup, TextArea, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { SecurityGroup } from '@ovn-ui/shared';
@@ -14,7 +16,6 @@ export function SecurityGroupDialog({ group, onClose }: { group?: SecurityGroup;
   const [description, setDescription] = useState(group?.description ?? '');
   const save = useApiMutation(
     async () => {
-      // the provider answers 500 to an update without name, so it is always sent
       const body = { name: name.trim(), description: description.trim() };
       if (isNew) return (await api.network.POST('/security-groups', { body: { security_group: body } })).data!.security_group;
       return (await api.network.PUT('/security-groups/{security_group_id}', { params: { path: { security_group_id: group.id } }, body: { security_group: body } })).data!.security_group;

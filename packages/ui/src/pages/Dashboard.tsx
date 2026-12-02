@@ -1,5 +1,6 @@
 // Dashboard: headline counts per resource (stat tiles), IP usage by subnet,
-// what needs attention, provider/API status and load balancer health.
+// what needs attention (most severe first), provider/API status, version and
+// build of the UI, load balancer health.
 import { Card, CardBody, CardTitle, Flex, FlexItem, Gallery, Grid, GridItem, Label, List, ListItem, PageSection } from '@patternfly/react-core';
 import { CheckCircleIcon, ExclamationCircleIcon, ExclamationTriangleIcon, InfoCircleIcon, MinusCircleIcon } from '@patternfly/react-icons';
 import type { ComponentType, ReactNode } from 'react';
@@ -94,7 +95,6 @@ export function Dashboard() {
   const subnetByNet = new Set(subs.map((s) => s.network_id));
   const ifaces = routerInterfaces(ps);
 
-  // ---- attention list, most severe first
   const warnings: Warning[] = [];
   for (const l of lbs) {
     if (l.operating_status === 'ERROR' || l.operating_status === 'DEGRADED') {

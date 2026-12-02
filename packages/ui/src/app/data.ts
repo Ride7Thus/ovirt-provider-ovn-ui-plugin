@@ -1,5 +1,7 @@
 // Data hooks: one query per provider collection, shared by all pages.
 // Lists are small (no paging in the provider), so pages filter on the client.
+// The contract documents list filters in prose only, so filtered queries are
+// not typed.
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { nextFreeIp, parseCidr, type EngineVm, type FloatingIp, type HealthMonitor, type Listener, type LoadBalancer, type Network, type Pool, type Port, type Router, type SecurityGroup, type Subnet } from '@ovn-ui/shared';
 import { useApi, useAuth } from './auth';
@@ -179,7 +181,6 @@ export function useSgRules(sgId: string | undefined) {
     enabled: !!sgId,
     refetchInterval: interval,
     queryFn: async () =>
-      // the contract documents filters in prose only, so the query is not typed
       (await api.network.GET('/security-group-rules', { params: { query: { security_group_id: sgId } } } as { params: object })).data!.security_group_rules,
   });
 }
@@ -189,7 +190,6 @@ export function useFloatingIp(id: string | undefined) {
   return useOne(keys.floatingips, id, list, async (floatingip_id) => (await api.network.GET('/floatingips/{floatingip_id}', { params: { path: { floatingip_id } } })).data!.floatingip);
 }
 
-// ---------------------------------------------------------------- load balancer API
 export const lbKeys = {
   all: ['lb'] as const,
   loadbalancers: ['lb', 'loadbalancers'] as const,

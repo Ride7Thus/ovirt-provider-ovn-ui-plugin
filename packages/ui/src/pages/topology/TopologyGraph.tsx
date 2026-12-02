@@ -1,6 +1,12 @@
-// Cytoscape rendering of the topology: ELK layered layout (left to right,
+// Cytoscape rendering of the topology: ELK layered layout (top down,
 // outside -> inside), draggable nodes whose positions are remembered,
 // selection with the path to the outside highlighted, PNG/SVG export.
+//
+// Label widths are part of the node sizes, so the layout runs once the web
+// font is loaded; the compact (mini) graph ignores labels and lays out the
+// same whatever the font metrics. The canvas follows size changes (side
+// panel) and fits again. Test hooks with ?noanim=1: window.__ovnCy is the
+// last graph, window.__ovnRefit fits all graphs before screenshots.
 import cytoscape, { type Core, type ElementDefinition } from 'cytoscape';
 import elk from 'cytoscape-elk';
 import svg from 'cytoscape-svg';
@@ -98,18 +104,14 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
       container.current?.setAttribute('data-ready', 'true');
     };
     container.current?.setAttribute('data-ready', 'false');
-    // label widths are part of the node sizes: lay out with the web font loaded,
-    // otherwise the result depends on whether Open Sans arrived in time
     document.fonts.ready.then(() => {
       if (cy.destroyed()) return;
-      // the mini graph does not size nodes by their labels: same layout whatever the font metrics
       const layout = cy.layout({ ...ELK, nodeDimensionsIncludeLabels: !compact } as cytoscape.LayoutOptions);
       layout.one('layoutstop', done);
       layout.run();
     });
   };
 
-  // (re)build the graph when the data or the filters change
   const hiddenKey = [...(hidden ?? [])].sort().join(',');
   useEffect(() => {
     if (!container.current) return;
@@ -139,8 +141,6 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
       });
     }
     runLayout(cy, true);
-    // the side panel changes the width: keep the canvas in sync
-    // (re-fit too: the view would otherwise depend on timing)
     const refit = () => {
       cy.resize();
       if (container.current?.getAttribute('data-ready') !== 'true') return;
@@ -149,7 +149,6 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
     };
     const ro = new ResizeObserver(refit);
     ro.observe(container.current);
-    // test hooks (?noanim=1): the last graph, and a refit of all graphs before screenshots
     const testing = new URLSearchParams(window.location.search).get('noanim') === '1';
     const w = window as unknown as { __ovnCy?: Core; __ovnRefit?: Set<() => void> };
     if (testing) {
@@ -165,7 +164,6 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [topology, hiddenKey, compact]);
 
-  // selection + path highlight
   useEffect(() => {
     const cy = cyRef.current;
     if (!cy) return;
@@ -180,7 +178,6 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
         cy.getElementById(selected).select();
       }
     });
-    // bring the highlighted path into view (after the panel has opened)
     if (selected && !compact && cy.getElementById(selected).nonempty()) {
       const timer = window.setTimeout(() => {
         cy.resize();
@@ -190,7 +187,6 @@ export const TopologyGraph = forwardRef<GraphHandle, Props>(function TopologyGra
     }
   }, [selected, topology, hiddenKey, compact]);
 
-  // search matches
   const matchKey = [...(matches ?? [])].sort().join(',');
   useEffect(() => {
     const cy = cyRef.current;

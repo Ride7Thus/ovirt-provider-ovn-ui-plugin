@@ -1,3 +1,5 @@
+// New / Edit Router. A PUT cannot remove the gateway: clearing it removes the
+// gateway port like an interface.
 import { Checkbox, FormGroup, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { Router, RouterCreate } from '@ovn-ui/shared';
@@ -42,7 +44,6 @@ export function RouterDialog({ router, onClose }: { router?: Router; onClose: ()
       const body = routerPut(router, { name: name.trim(), admin_state_up: enabled });
       if (change && gw.enabled && subnet) body.external_gateway_info = gatewayBody(gw, subnet);
       const updated = await putRouter(api, router.id, body);
-      // a PUT cannot remove the gateway: the gateway port is removed like an interface
       if (change && !gw.enabled && info?.gatewayPort) {
         await api.network.PUT('/routers/{router_id}/remove_router_interface', { params: { path: { router_id: router.id } }, body: { port_id: info.gatewayPort.id } });
       }

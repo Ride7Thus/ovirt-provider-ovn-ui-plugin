@@ -105,7 +105,6 @@ test.describe('Topology', () => {
     await page.getByTestId('topo-svg').click();
     expect((await svg).suggestedFilename()).toBe('ovn-topology.svg');
 
-    // a moved node is remembered, re-layout forgets it
     await page.evaluate(() => {
       const cy = (window as any).__ovnCy;
       const n = cy.nodes().filter((x: any) => x.data('label') === 'bastion')[0];
@@ -152,7 +151,6 @@ test.describe('Topology', () => {
     expect(labels).not.toContain('db-lb');
     await expect(page.getByTestId('topo-unhide')).toHaveText('Show hidden (1)');
     await shot(page, S, '12-node-hidden');
-    // remembered across reloads
     await page.reload();
     await ready(page);
     expect(await visibleLabels(page)).not.toContain('db-lb');

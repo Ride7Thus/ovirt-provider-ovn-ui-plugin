@@ -8,11 +8,18 @@ configured (by `engine-setup`).
 
 | Package | Content |
 |---|---|
-| `ovirt-provider-ovn-ui-plugin` (noarch) | WebAdmin UI plugin `OvnPlugin` (Network -> OVN), Apache config, unit `ovirt-provider-ovn-ui` (podman quadlet or docker), `/etc/ovirt-provider-ovn-ui/ui.env` |
+| `ovirt-provider-ovn-ui-plugin-podman` (noarch) | for hosts with **podman**: WebAdmin UI plugin `OvnPlugin` (Network -> OVN), Apache config, quadlet unit `ovirt-provider-ovn-ui`, `/etc/ovirt-provider-ovn-ui/ui.env` |
+| `ovirt-provider-ovn-ui-plugin-docker` (noarch) | for hosts with **docker**: the same, with a systemd unit `ovirt-provider-ovn-ui` that runs `docker run` |
 | `ovirt-provider-ovn-ui-image` (x86_64, aarch64) | optional: the container image, loaded into podman or docker |
 
+The `-podman` and `-docker` packages conflict with each other; install the
+one for the container engine of the host.
+
 ```sh
-dnf install ./ovirt-provider-ovn-ui-plugin-<version>-1.el9.noarch.rpm
+dnf install ./ovirt-provider-ovn-ui-plugin-podman-<version>-1.el9.noarch.rpm
+# or, on a docker host:
+dnf install ./ovirt-provider-ovn-ui-plugin-docker-<version>-1.el9.noarch.rpm
+# switching: dnf swap ovirt-provider-ovn-ui-plugin-podman ./ovirt-provider-ovn-ui-plugin-docker-<version>-1.el9.noarch.rpm
 # the image: from the RPM ...
 dnf install ./ovirt-provider-ovn-ui-image-<version>-1.el9.x86_64.rpm
 # ... or built or pulled by hand, see "The image" below
@@ -20,7 +27,7 @@ dnf install ./ovirt-provider-ovn-ui-image-<version>-1.el9.x86_64.rpm
 
 Then reload WebAdmin: **Network -> OVN**.
 
-## What the package sets up
+## What the packages set up
 
 ```
 Browser ──https──> Apache (engine) ──/ovirt-provider-ovn-ui/──> 127.0.0.1:8099
@@ -36,16 +43,12 @@ Browser ──https──> Apache (engine) ──/ovirt-provider-ovn-ui/──> 
   `/ovirt-provider-ovn-ui/` to `127.0.0.1:8099`, frames allowed for the same
   origin only. SELinux: port 8099 gets the `http_port_t` type.
 - The unit `ovirt-provider-ovn-ui.service` (started on boot): host network,
-  BFF on `127.0.0.1:8099`, read-only root, no capabilities, user 1001. The
-  container engine is chosen automatically
-  (`/usr/libexec/ovirt-provider-ovn-ui/engine` prints it):
-  - **podman** (when installed): systemd generates the unit from the quadlet
-    file `/etc/containers/systemd/ovirt-provider-ovn-ui.container`. The
-    generated unit takes precedence over the docker unit of the same name.
-  - **docker** (no podman): `/usr/lib/systemd/system/ovirt-provider-ovn-ui.service`
-    runs `docker run`; the package enables it. To use docker although podman
-    is installed: `cp /usr/lib/systemd/system/ovirt-provider-ovn-ui.service
-    /etc/systemd/system/ && systemctl daemon-reload`.
+  BFF on `127.0.0.1:8099`, read-only root, no capabilities, user 1001
+  (`/usr/libexec/ovirt-provider-ovn-ui/engine` prints the engine):
+  - `-podman`: systemd generates the unit from the quadlet file
+    `/etc/containers/systemd/ovirt-provider-ovn-ui.container`.
+  - `-docker`: `/usr/lib/systemd/system/ovirt-provider-ovn-ui.service` runs
+    `docker run`; the package enables it.
 - `ovirt-provider-ovn-ui-prepare.service` (`/usr/libexec/ovirt-provider-ovn-ui/prepare`,
   run before every start of the container) reads the
   ovirt-provider-ovn configuration (`/etc/ovirt-provider-ovn/*.conf`, `conf.d`)
@@ -118,5 +121,5 @@ Provider unreachable from the UI (`502` in the UI): check the URLs in
 ```sh
 make image            # production image ovirt-provider-ovn-ui:<version> and :latest
 make image-tar PLATFORM=linux/amd64   # image tarball for the -image RPM
-make rpm              # dist/rpmbuild/RPMS/... (the -image RPM too when the tarball exists)
+make rpm              # dist/rpmbuild/RPMS/...: -podman and -docker (the -image RPM too when the tarball exists)
 ```

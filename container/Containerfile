@@ -27,7 +27,9 @@ LABEL name="ovirt-provider-ovn-ui" \
       org.opencontainers.image.revision="${APP_COMMIT}" \
       org.opencontainers.image.created="${APP_BUILD_DATE}" \
       summary="Web UI for ovirt-provider-ovn (oVirt WebAdmin: Network -> OVN)" \
-      org.opencontainers.image.source="https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin"
+      org.opencontainers.image.source="https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin" \
+      org.opencontainers.image.licenses="GPL-2.0-or-later"
+COPY LICENSE /licenses/LICENSE
 WORKDIR /opt/ovirt-provider-ovn-ui
 COPY --from=build /src/packages/bff/dist/server.js ./server.js
 COPY --from=build /src/packages/ui/dist ./static

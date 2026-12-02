@@ -4,6 +4,12 @@
 //   external network ── router ── switch (network + subnet) ── VM / port
 //          ╎                          │
 //      floating IP ┄┄ VM / LB VIP     └── load balancer ┄┄ members (VMs)
+//
+// A network is "external" when it is physical or used as a router gateway or
+// floating IP network, otherwise a switch. NICs of one VM (device_id) form one
+// node; ports without VM get their own. LB members are linked to the VM/port
+// that has their address. A floating IP is a node between its target and its
+// external network.
 import type { EngineVm, FloatingIp, LoadBalancer, Network, Port, Router, Subnet } from './types';
 
 export type NodeKind = 'external' | 'router' | 'switch' | 'vm' | 'port' | 'lb' | 'fip';
@@ -84,7 +90,6 @@ export function buildTopology(input: TopologyInput): Topology {
   const gatewayNets = new Set(input.routers.map((r) => r.external_gateway_info?.network_id).filter(Boolean) as string[]);
   const fipNets = new Set(input.floatingips.map((f) => f.floating_network_id));
 
-  // networks: external (physical or used as router gateway / floating IP network) or switch
   for (const n of input.networks) {
     const s = subnetByNet.get(n.id);
     const external = !!n['provider:network_type'] || gatewayNets.has(n.id) || fipNets.has(n.id);
@@ -133,8 +138,7 @@ export function buildTopology(input: TopologyInput): Topology {
     }
   }
 
-  // VMs (NICs grouped by device_id) and ports without a VM
-  const portNode = new Map<string, string>(); // port id -> node id
+  const portNode = new Map<string, string>();
   for (const p of input.ports) {
     if (isService(p)) continue;
     const vm = p.device_id ? vms.get(p.device_id) : undefined;
@@ -171,7 +175,6 @@ export function buildTopology(input: TopologyInput): Topology {
     addEdge({ id: `nic:${p.id}`, kind: 'nic', source: nodeId.network(p.network_id), target: id, label: ip, state: p.admin_state_up ? 'up' : 'down' });
   }
 
-  // load balancers: VIP on the switch, members to VMs/ports by address
   const addrNode = new Map<string, string>();
   for (const p of input.ports) {
     const n = portNode.get(p.id);
@@ -204,7 +207,6 @@ export function buildTopology(input: TopologyInput): Topology {
     addEdge({ id: `member:${m.lbId}:${target}`, kind: 'member', source: nodeId.lb(m.lbId), target, label: `:${m.protocolPort}`, state });
   }
 
-  // floating IPs: a node between its target and the external network
   for (const f of input.floatingips) {
     const id = nodeId.fip(f.id);
     nodes.set(id, {

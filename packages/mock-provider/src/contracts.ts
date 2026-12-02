@@ -1,6 +1,7 @@
 // Loads contracts/*.yaml (the OpenAPI 3.1 contracts of ovirt-provider-ovn)
 // and validates requests and responses against them with Ajv (JSON Schema
-// 2020-12, which is what OpenAPI 3.1 schemas are).
+// 2020-12, which is what OpenAPI 3.1 schemas are). Ajv and ajv-formats are
+// CommonJS: their default export may come wrapped in `default`.
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -8,7 +9,6 @@ import Ajv2020Import, { type ValidateFunction, type ErrorObject } from 'ajv/dist
 import addFormatsImport from 'ajv-formats';
 import { parse } from 'yaml';
 
-// CJS interop
 const Ajv2020 = (Ajv2020Import as unknown as { default?: typeof Ajv2020Import }).default ?? Ajv2020Import;
 const addFormats = (addFormatsImport as unknown as { default?: typeof addFormatsImport }).default ?? addFormatsImport;
 

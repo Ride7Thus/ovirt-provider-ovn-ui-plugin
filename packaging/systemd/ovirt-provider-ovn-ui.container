@@ -1,6 +1,5 @@
-# Quadlet unit (podman >= 4.4): systemd generates ovirt-provider-ovn-ui.service.
-# The generated unit takes precedence over the docker variant of the same
-# name in /usr/lib/systemd/system, which is used when podman is missing.
+# Quadlet unit (podman >= 4.4, package ovirt-provider-ovn-ui-plugin-podman):
+# systemd generates ovirt-provider-ovn-ui.service.
 # Local changes go to ovirt-provider-ovn-ui.container.d/*.conf drop-ins,
 # for example another Image=.
 [Unit]

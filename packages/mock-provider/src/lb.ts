@@ -1,7 +1,13 @@
 // Load Balancer API (Octavia v2 subset) with the semantics of the ovn
 // provider of ovirt-provider-ovn (docs/specs/nlb.md of the provider):
 // one model per load balancer, provisioning_status always ACTIVE,
-// operating_status computed from admin states and (simulated) health checks.
+// operating_status computed from admin states and (simulated) health checks:
+// like ovn-northd, a monitor reports a member offline while its port is not
+// bound (VM down or no port). Removing a listener keeps its pool.
+//
+// Seed: a TCP 80/443 load balancer with a health monitor and all members up
+// (ONLINE), a UDP one without monitor (members NO_MONITOR) and a monitored one
+// with a member without running port (DEGRADED) and a floating IP on the VIP.
 import { cidrContains, nextFreeIp, parseCidr, parseIp, type Subnet } from '@ovn-ui/shared';
 import { filterItems, networkHandlers, type Handler } from './network';
 import { HttpError, TENANT_ID, type PortRec, type Session } from './state';
@@ -73,8 +79,6 @@ function touch(s: Session, o: Common, b: any, fields: string[]) {
   o.updated_at = s.now();
 }
 
-// ---------------------------------------------------------------- lookups
-
 function allLbs(s: Session): LbModel[] {
   return [...s.loadbalancers.values()] as LbModel[];
 }
@@ -114,8 +118,6 @@ function routerOfSubnet(s: Session, subnetId: string): string | undefined {
   return undefined;
 }
 
-// ---------------------------------------------------------------- statuses
-
 function portOfAddress(s: Session, address: string): PortRec | undefined {
   return [...s.ports.values()].find((p) => p.fixed_ips.some((f) => f.ip_address === address) && p.device_owner !== 'Octavia');
 }
@@ -124,7 +126,6 @@ function memberStatus(s: Session, lb: LbModel, p: PoolM, m: MemberM): Status {
   if (!lb.admin_state_up || !p.admin_state_up || !m.admin_state_up) return 'OFFLINE';
   const hm = p.healthmonitor_id ? lb.healthmonitors.get(p.healthmonitor_id) : undefined;
   if (!hm || !hm.admin_state_up) return 'NO_MONITOR';
-  // northd marks the monitor offline while the member port is not bound (VM down or no port)
   const port = portOfAddress(s, m.address);
   if (!port) return 'ERROR';
   const vm = port.device_id ? s.vms.get(port.device_id) : undefined;
@@ -159,8 +160,6 @@ export function statuses(s: Session, lb: LbModel): Map<string, Status> {
   st.set(lb.id, lb.admin_state_up ? lbs : 'OFFLINE');
   return st;
 }
-
-// ---------------------------------------------------------------- REST views
 
 function base(o: Common, st: Map<string, Status>) {
   return {
@@ -298,8 +297,6 @@ function statusTree(s: Session, lb: LbModel) {
     });
   return { statuses: { loadbalancer: entry(lb, { listeners, pools: [...lb.pools.values()].sort((a, b) => a.id.localeCompare(b.id)).map(poolEntry) }) } };
 }
-
-// ---------------------------------------------------------------- validation + building
 
 const vipSubnet = (s: Session, lb: LbModel) => s.subnets.get(lb.vip_subnet_id)!;
 
@@ -460,8 +457,6 @@ const neutral = (b: any) => {
   if (b.provider !== undefined && b.provider !== 'ovn') throw new HttpError(400, `Provider ${b.provider} is not supported, only ovn`);
 };
 
-// ---------------------------------------------------------------- handlers
-
 function q(r: { query: Record<string, string> }, extra: string[]) {
   const query = { ...r.query };
   const special: Record<string, string> = {};
@@ -478,7 +473,6 @@ export const lbHandlers: Record<string, Handler> = {
     body: { versions: [{ id: 'v2.0', status: 'CURRENT', updated: '2026-11-29T00:00:00Z', links: [{ href: 'http://localhost:9876/v2', rel: 'self' }] }] },
   }),
 
-  // load balancers
   listLoadBalancers: (s, r) => ({ status: 200, body: { loadbalancers: filterItems(allLbs(s).map((lb) => lbView(s, lb)), r.query) } }),
   showLoadBalancer: (s, r) => ({ status: 200, body: { loadbalancer: lbView(s, lbOf(s, r.params.loadbalancer_id)) } }),
   createLoadBalancer: (s, r) => {
@@ -579,7 +573,6 @@ export const lbHandlers: Record<string, Handler> = {
     return { status: 202 };
   },
 
-  // listeners
   listListeners: (s, r) => {
     const { query, special } = q(r, ['loadbalancer_id']);
     const items = allLbs(s)
@@ -612,7 +605,7 @@ export const lbHandlers: Record<string, Handler> = {
   },
   deleteListener: (s, r) => {
     const { lb, l } = findListener(s, r.params.listener_id);
-    lb.listeners.delete(l.id); // its pool is kept
+    lb.listeners.delete(l.id);
     return { status: 204 };
   },
   showListenerStats: (s, r) => {
@@ -620,7 +613,6 @@ export const lbHandlers: Record<string, Handler> = {
     return { status: 200, body: { stats: { bytes_in: 0, bytes_out: 0, active_connections: 0, total_connections: 0, request_errors: 0 } } };
   },
 
-  // pools
   listPools: (s, r) => {
     const { query, special } = q(r, ['loadbalancer_id', 'listener_id']);
     const items = allLbs(s)
@@ -662,7 +654,6 @@ export const lbHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // members
   listMembers: (s, r) => {
     const { lb, p } = findPool(s, r.params.pool_id);
     return { status: 200, body: { members: filterItems([...p.members.values()].map((m) => memberView(s, lb, m)), r.query) } };
@@ -717,7 +708,6 @@ export const lbHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // health monitors
   listHealthMonitors: (s, r) => {
     const { query, special } = q(r, ['pool_id']);
     const items = allLbs(s).flatMap((lb) =>
@@ -755,7 +745,6 @@ export const lbHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // general
   listProviders: () => ({ status: 200, body: { providers: [{ name: 'ovn', description: 'OVN provider of ovirt-provider-ovn: distributed L4 load balancing' }] } }),
   listFlavorCapabilities: (_s, r) => {
     if (r.params.provider !== 'ovn') throw new HttpError(400, `Provider ${r.params.provider} is not supported`);
@@ -782,8 +771,6 @@ function unlimited() {
   return { load_balancer: -1, loadbalancer: -1, listener: -1, pool: -1, member: -1, health_monitor: -1, healthmonitor: -1, l7policy: -1, l7rule: -1 };
 }
 
-// ---------------------------------------------------------------- seed
-
 function create(s: Session, op: string, body: unknown, params: Record<string, string> = {}): any {
   return lbHandlers[op](s, { params, query: {}, body }).body;
 }
@@ -793,7 +780,6 @@ export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
     const vm = [...s.vms.values()].find((v) => v.name === name)!;
     return [...s.ports.values()].find((p) => p.device_id === vm.id)!.fixed_ips[0].ip_address!;
   };
-  // TCP 80/443 with a health monitor: all members up -> ONLINE
   create(s, 'createLoadBalancer', {
     loadbalancer: {
       name: 'web-lb',
@@ -826,7 +812,6 @@ export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
       ],
     },
   });
-  // UDP without monitor -> members NO_MONITOR
   create(s, 'createLoadBalancer', {
     loadbalancer: {
       name: 'dns-lb',
@@ -848,7 +833,6 @@ export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
       ],
     },
   });
-  // monitored pool with a member that has no running port -> DEGRADED, floating IP on the VIP
   const db = create(s, 'createLoadBalancer', {
     loadbalancer: {
       name: 'db-lb',

@@ -1,6 +1,6 @@
 // Review step of the LB wizard as a scheme: the load balancer about to be
-// created on its VIP network and its members (VMs/ports), drawn like the
-// topology.
+// created on its VIP network and its members (VMs/ports) with the networks
+// they are on, drawn like the topology.
 import { useMemo } from 'react';
 import { buildTopology, nodeId, type LoadBalancer, type LoadBalancerCreate } from '@ovn-ui/shared';
 import { useNetworks } from '../../app/data';
@@ -47,14 +47,12 @@ export function LbDraftScheme({ body, ctx }: { body: LoadBalancerCreate; ctx: Lb
     ]
       .filter(Boolean)
       .join('\n');
-    // the VIP network, the LB, its members and the networks they are on
     const keep = new Set([lbNode.id, nodeId.network(subnet.network_id)]);
     for (const e of topo.edges) if (e.kind === 'member' && e.source === lbNode.id) keep.add(e.target);
     for (const e of topo.edges) if (e.kind === 'nic' && keep.has(e.target)) keep.add(e.source);
     const hidden = new Set(topo.nodes.filter((n) => !keep.has(n.id)).map((n) => n.id));
     return { topo, hidden };
-    // key stands for body
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- key stands for body
   }, [key, subnet, networks.data, ctx.subnets.data, ctx.ports.data, ctx.vms.data, t]);
 
   if (!view) return null;

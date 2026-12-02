@@ -2,10 +2,15 @@
 //   /network/<ver>/...   Networking API      (real provider: :9696/v2.0)
 //   /identity/<ver>/...  Identity API        (real provider: :35357/v2.0)
 //   /lb/<ver>/...        Load Balancer API   (real provider: :9876/v2)
-//   /engine/ovirt-engine/api/vms   fake engine REST API
+//   /engine/ovirt-engine/api/{vms,clusters,hosts}   fake engine REST API
 //   /__mock/...          test control: sessions, faults, call log
 // Every request and response is validated against contracts/*.yaml; any
 // violation is recorded and served by GET /__mock/calls.
+//
+// Like the provider, the first path segment (the version) is dropped without
+// checking it, and with the load balancer API disabled (octavia-port = 0) it
+// does not answer (503 here). The fake engine rejects ?follow: the real one
+// answers 500 when following a link fails, so the BFF must not use it.
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { Contracts, type ApiName } from './contracts';
 import { identityHandlers } from './identity';
@@ -74,7 +79,6 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
 
   const apiRoute = (api: ApiName) => async (req: FastifyRequest, reply: FastifyReply) => {
     const rest = (req.params as { '*': string })['*'] ?? '';
-    // the provider drops the first path segment (the version) without checking it
     const path = '/' + rest.split('/').slice(1).join('/');
     const query = Object.fromEntries(Object.entries((req.query as Record<string, string | string[]>) ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
     const m = contracts.match(api, req.method, path);
@@ -94,7 +98,6 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     } else if (typeof token === 'string') {
       session = sessions.get(token);
     }
-    // octavia-port = 0: the real provider does not listen at all
     if (api === 'lb' && session && !session.lbEnabled) return reply.code(503).send('load balancer API disabled');
 
     const reqErrors = contracts.validateRequest(op, req.body ?? {});
@@ -140,7 +143,6 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
       const auth = String(req.headers.authorization ?? '');
       const s = sessions.get(auth.replace(/^Bearer\s+/i, ''));
       if (!s) return reply.code(401).send({ detail: 'Unauthorized' });
-      // the real engine answers 500 when following a link fails, the BFF must not need it
       if ((req.query as { follow?: string }).follow) return reply.code(400).send({ detail: 'follow is not expected' });
       const op = `engine:list${name[0]!.toUpperCase()}${name.slice(1)}`;
       calls.set(op, (calls.get(op) ?? 0) + 1);
@@ -150,7 +152,6 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
   engineList('clusters', engineClusters);
   engineList('hosts', engineHosts);
 
-  // ---- test control
   app.post('/__mock/sessions', async (req) => {
     const scenario = ((req.body as { scenario?: string }) ?? {}).scenario ?? 'default';
     if (!(SCENARIOS as readonly string[]).includes(scenario)) throw new Error(`unknown scenario ${scenario}`);

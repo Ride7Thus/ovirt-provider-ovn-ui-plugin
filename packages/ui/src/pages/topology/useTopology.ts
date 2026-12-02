@@ -36,8 +36,7 @@ export function useTopology() {
       for (const p of root.pools ?? []) for (const m of p.members ?? []) out.push({ lbId: lbs[i].id, address: m.address, protocolPort: m.protocol_port, status: m.operating_status });
     });
     return out;
-    // treesKey stands for treeData's content
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- treesKey stands for treeData's content
   }, [treesKey, lbs]);
 
   const ready = networks.isSuccess && subnets.isSuccess && ports.isSuccess && routers.isSuccess && fips.isSuccess && (!lbOn || (lbsQ.isSuccess && trees.every((q) => !q.isLoading))) && !vms.isLoading && !caps.isLoading;

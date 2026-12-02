@@ -1,3 +1,5 @@
+// External gateway of a router: network, IP, SNAT. An empty IP lets the
+// provider pick the first free address of the subnet.
 import { Checkbox, FormGroup, FormSelect, FormSelectOption, TextInput } from '@patternfly/react-core';
 import { cidrContains, parseCidr, type ExternalGatewayInfo, type ExternalGatewayInfoRequest, type Network, type Port, type Subnet } from '@ovn-ui/shared';
 import { freeIpIn } from '../../app/data';
@@ -33,7 +35,6 @@ export function gatewayFromInfo(info: ExternalGatewayInfo | null | undefined): G
 export function gatewayErrors(g: GatewayState, subnet: Subnet | undefined, ports: Port[] | undefined, ownIp: string | undefined, t: ReturnType<typeof useT>['t']) {
   if (!g.enabled) return {};
   if (!subnet) return { network: 'required' };
-  // empty: the provider picks the first free address of the subnet
   if (!g.ip.trim()) return {};
   const c = parseCidr(subnet.cidr);
   if (!c || !cidrContains(c, g.ip)) return { ip: t('rt.errIp', { cidr: subnet.cidr }) };

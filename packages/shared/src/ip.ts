@@ -1,4 +1,6 @@
 // IPv4/IPv6 address and CIDR helpers (no dependencies, browser and node).
+// IPv6 addresses are formatted as in RFC 5952: the longest run of zero groups
+// becomes "::".
 
 export type IpVersion = 4 | 6;
 
@@ -82,7 +84,6 @@ export function formatIp(ip: Ip): string {
   }
   const groups: number[] = [];
   for (let i = 7; i >= 0; i--) groups.push(Number((ip.value >> BigInt(i * 16)) & 0xffffn));
-  // longest run of zeros -> "::"
   let bestStart = -1;
   let bestLen = 0;
   for (let i = 0; i < 8; ) {

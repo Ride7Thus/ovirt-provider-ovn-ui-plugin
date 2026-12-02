@@ -1,5 +1,9 @@
 // Resource types generated from the OpenAPI contracts (contracts/*.yaml).
 // Do not define resource shapes by hand: run `make gen` after contracts change.
+//
+// Responses are Readable<> (no write-only and null-only properties) and
+// request bodies Writable<>, as openapi-fetch returns and takes them, so that
+// hook results and these aliases agree.
 import type { Readable, Writable } from 'openapi-typescript-helpers';
 import type { components as NetC, paths as NetPaths } from './gen/network';
 import type { components as IdC, paths as IdPaths } from './gen/identity';
@@ -7,16 +11,12 @@ import type { components as LbC, paths as LbPaths } from './gen/lb';
 
 export type { NetPaths, IdPaths, LbPaths };
 
-// Response shapes as openapi-fetch returns them (Readable<> drops write-only
-// and null-only properties), so that hook results and these aliases agree.
 type NS = { [K in keyof NetC['schemas']]: Readable<NetC['schemas'][K]> };
 type IS = { [K in keyof IdC['schemas']]: Readable<IdC['schemas'][K]> };
 type LS = { [K in keyof LbC['schemas']]: Readable<LbC['schemas'][K]> };
-// request bodies as openapi-fetch takes them (Writable<>)
 type NW = { [K in keyof NetC['schemas']]: Writable<NetC['schemas'][K]> };
 type LW = { [K in keyof LbC['schemas']]: Writable<LbC['schemas'][K]> };
 
-// Networking
 export type Network = NS['Network'];
 export type NetworkCreate = NW['NetworkCreate'];
 export type NetworkUpdate = NW['NetworkUpdate'];
@@ -48,11 +48,9 @@ export type Extension = NS['Extension'];
 export type Versions = NS['Versions'];
 export type ApiErrorBody = NS['Error'];
 
-// Identity
 export type Access = IS['Access'];
 export type Tenant = IS['Tenant'];
 
-// Load balancer
 export type LoadBalancer = LS['LoadBalancer'];
 export type LoadBalancerCreate = LW['LoadBalancerCreate'];
 export type LoadBalancerUpdate = LW['LoadBalancerUpdate'];

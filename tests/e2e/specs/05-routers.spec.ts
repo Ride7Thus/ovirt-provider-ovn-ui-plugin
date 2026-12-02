@@ -35,7 +35,6 @@ test.describe('Routers', () => {
     await d.locator('#rt-name').fill('dmz-router');
     await d.locator('#gw-enabled').check();
     await expect(d.locator('#gw-network')).toHaveValue(/.+/);
-    // empty = the provider takes the first free address (shown as placeholder)
     await expect(d.locator('#gw-ip')).toHaveValue('');
     await expect(d.locator('#gw-ip')).toHaveAttribute('placeholder', /203\.0\.113\.2/);
     await shot(page, S, '04-new-dialog-gateway');
@@ -117,7 +116,6 @@ test.describe('Routers', () => {
 
   test('interfaces: add an existing port', async ({ page, openApp }) => {
     await openApp('/routers');
-    // free the app subnet first so that its port "reserved-vip" can become an interface
     await openRouter(page, 'edge-router', 'interfaces');
     await page.getByTestId('remove-if-10.10.2.1').click();
     await dialog(page, 'remove-interface').getByTestId('dialog-ok').click();
@@ -186,7 +184,6 @@ test.describe('Routers', () => {
     await expect(d.locator('#gw-ip')).toHaveValue('');
     await shot(page, S, '20-set-gateway-dialog');
     await d.getByTestId('dialog-ok').click();
-    // picked by the provider
     await expect(page.getByTestId('fields')).toContainText('198.51.100.3');
 
     await page.getByTestId('clear-gateway').click();

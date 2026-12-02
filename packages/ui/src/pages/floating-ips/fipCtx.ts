@@ -5,8 +5,9 @@ import { useRouterInfo } from '../routers/routerCtx';
 
 /**
  * Ports a floating IP of network `networkId` can be associated with: an
- * oVirt port with an IPv4 address whose subnet is connected to a router
- * whose external gateway is on that network, and without a floating IP.
+ * oVirt port or load balancer VIP with an IPv4 address whose subnet is
+ * connected to a router whose external gateway is on that network, and
+ * without a floating IP.
  */
 export function useFipCandidates() {
   const r = useRouterInfo();
@@ -18,7 +19,6 @@ export function useFipCandidates() {
     const fipPorts = new Map((r.fips.data ?? []).filter((f) => f.port_id).map((f) => [f.port_id!, f]));
     const eligible = (networkId: string, current?: FloatingIp): Port[] =>
       (r.ports.data ?? []).filter((p) => {
-        // load balancer VIPs can get a floating IP as well
         if (isServicePort(p) && p.device_owner !== LB_VIP) return false;
         const f = p.fixed_ips.find((x) => parseIp(x.ip_address)?.version === 4);
         if (!f?.subnet_id) return false;

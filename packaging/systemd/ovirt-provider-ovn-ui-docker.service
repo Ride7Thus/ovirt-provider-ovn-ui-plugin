@@ -1,10 +1,8 @@
-# ovirt-provider-ovn-ui with docker, for hosts without podman. Installed as
-# /usr/lib/systemd/system/ovirt-provider-ovn-ui.service: when podman is
-# installed, the unit it generates from
-# /etc/containers/systemd/ovirt-provider-ovn-ui.container takes precedence.
-# To use docker although podman is installed:
-#   cp /usr/lib/systemd/system/ovirt-provider-ovn-ui.service /etc/systemd/system/
-# The image is set by IMAGE= in /etc/ovirt-provider-ovn-ui/ui.env.
+# ovirt-provider-ovn-ui with docker (package ovirt-provider-ovn-ui-plugin-docker),
+# installed as /usr/lib/systemd/system/ovirt-provider-ovn-ui.service. The same
+# container as the quadlet unit of the -podman package: host network, BFF on
+# 127.0.0.1:8099, read-only root, no capabilities, user 1001; the image is
+# never pulled. It is set by IMAGE= in /etc/ovirt-provider-ovn-ui/ui.env.
 [Unit]
 Description=oVirt OVN UI (web UI of ovirt-provider-ovn), docker
 Documentation=https://github.com/Ride7Thus/ovirt-provider-ovn-ui-plugin
@@ -19,8 +17,6 @@ After=ovirt-provider-ovn-ui-prepare.service
 Environment=IMAGE=@IMAGE@
 EnvironmentFile=-/etc/ovirt-provider-ovn-ui/ui.env
 ExecStartPre=-/usr/bin/docker rm -f ovirt-provider-ovn-ui
-# the same container as the quadlet unit: host network, BFF on 127.0.0.1:8099,
-# read-only root, no capabilities, user 1001; the image is never pulled
 ExecStart=/usr/bin/docker run --rm --name ovirt-provider-ovn-ui --pull never \
     --network host \
     --env-file /run/ovirt-provider-ovn-ui/auto.env \

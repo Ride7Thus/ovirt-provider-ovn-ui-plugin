@@ -1,4 +1,12 @@
 // Networking API (Neutron v2.0 subset) with the semantics of ovirt-provider-ovn.
+//
+// Router quirks of the provider: an update without admin_state_up enables the
+// router; an empty external_gateway_info does not remove the gateway, removing
+// the gateway port does; "routes" never lists the default route the provider
+// adds via the gateway, and a default route cannot go with a gateway; a
+// gateway without address gets the first free one (the same network again
+// keeps the current address). An interface used by floating IPs or routing
+// load balancer members to another subnet cannot be removed.
 import {
   allocationPool,
   cidrContains,
@@ -42,8 +50,6 @@ export function filterItems<T extends object>(items: T[], query: Record<string, 
   );
 }
 
-// ---------------------------------------------------------------- helpers
-
 function subnetOfNetwork(s: Session, networkId: string): Subnet | undefined {
   return [...s.subnets.values()].find((x) => x.network_id === networkId);
 }
@@ -77,7 +83,7 @@ function allocateIp(s: Session, networkId: string, requested?: string): { ip: st
 }
 
 function newPort(s: Session, fields: Partial<PortRec> & { network_id: string }): PortRec {
-  get(s.networks, fields.network_id, 'Network'); // 404 for unknown networks
+  get(s.networks, fields.network_id, 'Network');
   const p: PortRec = {
     id: s.uuid(),
     name: '',
@@ -217,8 +223,6 @@ function portView(p: PortRec) {
   return rest;
 }
 
-// ---------------------------------------------------------------- networks
-
 function validateProvider(b: Record<string, unknown>) {
   const type = b['provider:network_type'];
   const phys = b['provider:physical_network'];
@@ -271,8 +275,6 @@ function syncLocalnet(s: Session, net: Network) {
   if (!net['provider:network_type'] && existing) s.ports.delete(existing.id);
 }
 
-// ---------------------------------------------------------------- handlers
-
 export const networkHandlers: Record<string, Handler> = {
   listVersions: () => ({
     status: 200,
@@ -300,7 +302,6 @@ export const networkHandlers: Record<string, Handler> = {
     },
   }),
 
-  // networks
   listNetworks: (s, r) => ({ status: 200, body: { networks: filterItems([...s.networks.values()], r.query) } }),
   showNetwork: (s, r) => ({ status: 200, body: { network: get(s.networks, r.params.network_id, 'Network') } }),
   createNetwork: (s, r) => {
@@ -333,7 +334,6 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // subnets
   listSubnets: (s, r) => ({ status: 200, body: { subnets: filterItems([...s.subnets.values()], r.query) } }),
   showSubnet: (s, r) => ({ status: 200, body: { subnet: get(s.subnets, r.params.subnet_id, 'Subnet') } }),
   createSubnet: (s, r) => {
@@ -402,7 +402,6 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // ports
   listPorts: (s, r) => ({
     status: 200,
     body: { ports: filterItems([...s.ports.values()], r.query).map(portView) },
@@ -482,7 +481,6 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // routers
   listRouters: (s, r) => ({ status: 200, body: { routers: filterItems([...s.routers.values()], r.query) } }),
   showRouter: (s, r) => ({ status: 200, body: { router: get(s.routers, r.params.router_id, 'Router') } }),
   createRouter: (s, r) => {
@@ -497,7 +495,6 @@ export const networkHandlers: Record<string, Handler> = {
       routes: [],
     };
     validateRoutes(b.routes ?? [], !!b.external_gateway_info);
-    // (a default route and a gateway never go together)
     router.routes = b.routes ?? [];
     router.status = router.admin_state_up ? 'ACTIVE' : 'INACTIVE';
     s.routers.set(router.id, router);
@@ -513,17 +510,13 @@ export const networkHandlers: Record<string, Handler> = {
     const router = get(s.routers, r.params.router_id, 'Router');
     const b = r.body.router ?? {};
     if (b.name !== undefined) router.name = b.name;
-    // provider quirk: admin_state_up defaults to true on update
     router.admin_state_up = b.admin_state_up ?? true;
     router.status = router.admin_state_up ? 'ACTIVE' : 'INACTIVE';
     const gwInfo = b.external_gateway_info && Object.keys(b.external_gateway_info).length ? b.external_gateway_info : null;
     if (b.routes !== undefined) {
-      // replaces the client's static routes; the gateway's default route is
-      // not among them, and no default route while there is a gateway
       validateRoutes(b.routes, !!(gwInfo ?? router.external_gateway_info));
       router.routes = b.routes;
     }
-    // provider quirk: null or {} does not remove the gateway
     if (gwInfo) setGateway(s, router, gwInfo);
     return { status: 200, body: { router } };
   },
@@ -574,7 +567,6 @@ export const networkHandlers: Record<string, Handler> = {
     const router = get(s.routers, r.params.router_id, 'Router');
     const b = r.body ?? {};
     if (!b.subnet_id && !b.port_id) throw new HttpError(400, 'One of subnet_id and port_id is required');
-    // removing the gateway port clears the external gateway
     const gw = gatewayPort(s, router.id);
     if (b.port_id && gw && gw.id === b.port_id) {
       if (fipsOfRouter(s, router.id).length) throw new HttpError(409, `The gateway of router ${router.id} is used by floating IPs`);
@@ -590,7 +582,6 @@ export const networkHandlers: Record<string, Handler> = {
     const subnetId = port.fixed_ips[0]?.subnet_id ?? '';
     const usedByFip = [...s.floatingips.values()].some((f) => f.router_id === router.id && f.subnet_id === subnetId);
     if (usedByFip) throw new HttpError(409, `Interface ${port.id} of router ${router.id} is used by floating IPs`);
-    // a load balancer with members on more than one subnet needs the router
     for (const lb of s.loadbalancers.values()) {
       const subs = new Set([lb.vip_subnet_id, ...[...lb.pools.values()].flatMap((p) => [...p.members.values()].map((m) => m.subnet_id))]);
       if (subs.size > 1 && subs.has(subnetId)) throw new HttpError(409, `Load balancer ${lb.id} routes members through interface ${port.id}`);
@@ -603,7 +594,6 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 200, body: { id: router.id, network_id: port.network_id, port_id: port.id, subnet_id: subnetId, subnet_ids: [subnetId], tenant_id: TENANT_ID } };
   },
 
-  // floating IPs
   listFloatingIps: (s, r) => ({
     status: 200,
     body: { floatingips: filterItems([...s.floatingips.values()].map((f) => fipView(s, f)), r.query) },
@@ -675,7 +665,6 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  // security groups
   listSecurityGroups: (s, r) => ({
     status: 200,
     body: { security_groups: filterItems([...s.securityGroups.values()].map((g) => sgWithRules(s, g)), r.query) },
@@ -737,8 +726,6 @@ function validateRoutes(routes: { destination: string; nexthop: string }[], hasG
 function setGateway(s: Session, router: Router, info: any) {
   const net = s.networks.get(info.network_id);
   if (!net) throw new HttpError(404, `Network ${info.network_id} does not exist`);
-  // external_fixed_ips, its subnet_id and ip_address may be left out: the
-  // network's subnet and its first free address are taken, as in neutron
   const fixed = info.external_fixed_ips?.[0] ?? {};
   const sub = fixed.subnet_id ? s.subnets.get(fixed.subnet_id) : subnetOfNetwork(s, net.id);
   if (!sub || sub.network_id !== net.id) throw new HttpError(400, `Subnet ${fixed.subnet_id} is not a subnet of network ${net.id}`);
@@ -749,7 +736,6 @@ function setGateway(s: Session, router: Router, info: any) {
     if (cur.network_id !== net.id && fipsOfRouter(s, router.id).length) {
       throw new HttpError(409, `The gateway of router ${router.id} is used by floating IPs`);
     }
-    // the same network again without an address keeps the current address
     const sameIp = !fixed.ip_address || fixed.ip_address === existing.fixed_ips[0]?.ip_address;
     if (cur.network_id === net.id && sameIp) {
       router.external_gateway_info = { ...cur, enable_snat: info.enable_snat ?? true };
@@ -771,8 +757,6 @@ function setGateway(s: Session, router: Router, info: any) {
     enable_snat: info.enable_snat ?? true,
     external_fixed_ips: [{ subnet_id: sub.id, ip_address: alloc.ip }],
   };
-  // (the provider adds a default route via the gateway subnet's gateway;
-  // it is not listed in "routes")
 }
 
 function associate(s: Session, f: FloatingIp, portId: string) {

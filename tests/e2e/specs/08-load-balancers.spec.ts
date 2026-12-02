@@ -48,7 +48,7 @@ test.describe('Load balancers', () => {
     await shot(page, S, '07-wizard-listener');
     await w.getByRole('button', { name: 'Next' }).click();
     const members = w.getByTestId('wiz-members');
-    await expect(members).toContainText('web-01'); // web subnet is routed by the same router
+    await expect(members).toContainText('web-01');
     await members.getByText('app-01 / nic1', { exact: false }).click();
     await members.getByText('app-02 / nic1', { exact: false }).click();
     await shot(page, S, '08-wizard-pool-members');

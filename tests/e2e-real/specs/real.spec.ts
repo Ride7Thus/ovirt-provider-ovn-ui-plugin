@@ -1,5 +1,13 @@
 // The UI against a real ovirt-provider-ovn + OVN. Every request and response
 // goes through the contract proxy; the fixtures fail a test on violations.
+// Tests run in order on shared state; names get a per-run suffix.
+//
+// Provider behavior checked on the way: removing a network removes its subnet;
+// the gateway's default route is not listed among the static routes;
+// disable/enable keeps the rest of a router (admin_state_up is always sent);
+// rule descriptions are dropped (provider-issues #12), so rules are selected
+// by port; a gateway without address gets the first free one; rename and
+// disable work in one PUT (provider-issues #13, #14).
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../../e2e/helpers/fixtures';
 
@@ -44,7 +52,6 @@ test('networks and subnets: create, details, remove', async ({ page, openApp }) 
   await expect(page.getByTestId('fields')).toContainText('10.77.0.1');
   await shot(page, '02-networks', '02-details-subnet');
 
-  // edit the subnet DNS, then remove the network (its subnet goes with it)
   await page.getByTestId('subnet-edit').click();
   await dialog(page, 'subnet').locator('#subnet-dns').fill('10.10.0.53\n10.10.0.54');
   await dialog(page, 'subnet').getByTestId('dialog-ok').click();
@@ -98,7 +105,6 @@ test('ports: VM names, create with a static IP, edit, remove', async ({ page, op
 });
 
 test('routers: interface, static route, gateway SNAT, disable', async ({ page, openApp }) => {
-  // a network to attach
   await openApp('/networks');
   await page.getByTestId('action-new').click();
   const nd = dialog(page, 'network');
@@ -127,7 +133,6 @@ test('routers: interface, static route, gateway SNAT, disable', async ({ page, o
   await expect(page.getByTestId('router-routes')).toContainText('192.168.50.0/24');
   await page.getByTestId('remove-route-192.168.50.0/24').click();
   await dialog(page, 'remove-route').getByTestId('dialog-ok').click();
-  // the gateway's default route is not listed (and stays on the router)
   await expect(page.getByTestId('tab-content-routes')).toContainText('No static routes');
 
   await page.getByTestId('tab-gateway').click();
@@ -138,7 +143,6 @@ test('routers: interface, static route, gateway SNAT, disable', async ({ page, o
   await expect(page.getByTestId('fields')).toContainText('No');
   await shot(page, '05-routers', '02-details-gateway');
 
-  // disable/enable keeps everything else (admin_state_up is always sent)
   await page.getByTestId('action-toggle').click();
   await expect(page.getByTestId('action-toggle')).toHaveText('Enable');
   await page.getByTestId('action-toggle').click();
@@ -162,7 +166,6 @@ test('security groups: create, rules from a template, remove', async ({ page, op
   await selectByText(d.locator('#rule-template'), 'HTTP + HTTPS');
   await d.getByTestId('dialog-ok').click();
   await expect(page.getByTestId('list-sg-rules')).toContainText('443');
-  // the provider drops rule descriptions (provider-issues #12): select by port
   await selectRow(page, 'sg-rules', '443');
   await page.getByTestId('show-rule').click();
   await expect(page.getByTestId('dialog-rule-details')).toContainText('443');
@@ -270,12 +273,10 @@ test('more networking: edit network, subnet on its own, router lifecycle, FIP an
   await page.getByTestId('action-new').click();
   const rd = dialog(page, 'router');
   await rd.locator('#rt-name').fill(n('tmp-router'));
-  // gateway without an address: the provider picks the first free one
   await rd.locator('#gw-enabled').check();
   await expect(rd.locator('#gw-ip')).toHaveValue('');
   await rd.getByTestId('dialog-ok').click();
   await expect(page.getByTestId('list-routers').getByRole('row').filter({ hasText: n('tmp-router') })).toContainText(/external-flat 203\.0\.113\.\d+/);
-  // rename and disable in one PUT (provider-issues #13, #14)
   await selectRow(page, 'routers', n('tmp-router'));
   await page.getByTestId('action-edit').click();
   await dialog(page, 'router').locator('#rt-name').fill(n('tmp-router2'));
@@ -283,7 +284,6 @@ test('more networking: edit network, subnet on its own, router lifecycle, FIP an
   await dialog(page, 'router').getByTestId('dialog-ok').click();
   const renamed = page.getByTestId('list-routers').getByRole('row').filter({ hasText: n('tmp-router2') });
   await expect(renamed.locator('[data-status="down"]')).toHaveCount(1);
-  // still selected after the rename; no interfaces, so it can be removed with its gateway
   await page.getByTestId('action-remove').click();
   await dialog(page, 'remove-router').getByTestId('dialog-ok').click();
   await expect(page.getByTestId('list-routers')).not.toContainText(n('tmp-router'));
@@ -321,7 +321,6 @@ test('load balancer details: listeners, pools, monitors, members, stats, failove
   await page.getByTestId('action-failover').click();
   await dialog(page, 'lb-failover').getByTestId('dialog-ok').click();
 
-  // listener without pool, then a pool attached to it, a monitor, edits, removal
   await page.getByTestId('tab-listeners').click();
   await page.getByTestId('add-listener').click();
   await dialog(page, 'listener').locator('#ls-name').fill(n('alt'));
@@ -347,7 +346,6 @@ test('load balancer details: listeners, pools, monitors, members, stats, failove
   await page.getByTestId('remove-hm').click();
   await dialog(page, 'remove-hm').getByTestId('dialog-ok').click();
 
-  // members of the new pool: add, out of rotation, edit, replace all, remove
   await page.getByTestId('tab-members').click();
   await selectByText(page.locator('#members-pool'), n('alt-pool'));
   await page.getByTestId('add-member').click();

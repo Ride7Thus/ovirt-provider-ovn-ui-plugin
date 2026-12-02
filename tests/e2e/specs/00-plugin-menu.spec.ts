@@ -15,7 +15,6 @@ test.describe('WebAdmin integration: Network -> OVN', () => {
     await ovn.click();
     const frame = page.frameLocator('[data-testid="place-ovn"]');
     await expect(frame.getByTestId('page-title')).toHaveText('Dashboard');
-    // embedded: no own masthead / logout
     await expect(frame.getByTestId('logout')).toHaveCount(0);
     await expect(page).toHaveURL(/#ovn$/);
     await shot(page, S, '02-ovn-place-opened');

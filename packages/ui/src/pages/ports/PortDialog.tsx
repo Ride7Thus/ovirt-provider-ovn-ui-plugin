@@ -1,3 +1,6 @@
+// New / Edit Port. The device is a VM id, '' or a custom device id/owner.
+// Addresses are only rewritten when fixed_ips or the MAC change, so neither
+// is sent unchanged.
 import { Alert, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { useMemo, useState } from 'react';
 import { cidrContains, isValidMac, parseCidr, type Port, type PortCreate, type PortUpdate } from '@ovn-ui/shared';
@@ -18,7 +21,7 @@ interface State {
   enabled: boolean;
   portSecurity: boolean;
   sgs: string[];
-  device: string; // VM id, '' or CUSTOM
+  device: string;
   deviceId: string;
   deviceOwner: string;
   host: string;
@@ -107,7 +110,6 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       if (devId || !isNew) body.device_id = devId;
       if (s.deviceOwner.trim() || !isNew) body.device_owner = s.deviceOwner.trim();
       if (s.host.trim() || (!isNew && port['binding:host_id'])) body['binding:host_id'] = s.host.trim();
-      // addresses are only rewritten when fixed_ips or the MAC change
       if (s.mac.trim() && s.mac.trim() !== port?.mac_address) body.mac_address = s.mac.trim();
       const oldIp = port?.fixed_ips[0]?.ip_address ?? '';
       if (subnet) {

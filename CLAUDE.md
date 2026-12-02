@@ -58,10 +58,10 @@ After new screenshots: `make run CMD='npx tsx tests/e2e/gallery.ts'`.
 
 ## Packaging
 
-- `ovirt-provider-ovn-ui-plugin` (noarch): plugin, Apache config, unit
-  `ovirt-provider-ovn-ui`. With podman the unit is generated from the
-  quadlet file; without podman the docker unit of the same name in
-  `/usr/lib/systemd/system` is used.
+- One spec, two noarch packages that conflict with each other, both with the
+  plugin, Apache config and unit `ovirt-provider-ovn-ui`:
+  `ovirt-provider-ovn-ui-plugin-podman` (quadlet file) and
+  `ovirt-provider-ovn-ui-plugin-docker` (systemd unit running `docker run`).
 - `ovirt-provider-ovn-ui-image` (arch): image tarball, loaded into podman or
   docker.
 - The units use the local image `ovirt-provider-ovn-ui:<version>`, with no

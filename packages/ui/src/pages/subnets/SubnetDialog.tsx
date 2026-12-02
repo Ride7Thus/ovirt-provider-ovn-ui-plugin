@@ -1,3 +1,5 @@
+// New / Edit Subnet. The provider cannot remove a gateway, so an emptied
+// gateway field keeps it when editing.
 import { FormGroup, FormSelect, FormSelectOption, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { Network, Subnet, SubnetUpdate } from '@ovn-ui/shared';
@@ -32,7 +34,6 @@ export function SubnetDialog({ subnet, network, onClose }: { subnet?: Subnet; ne
   const [networkId, setNetworkId] = useState<string>(network?.id ?? subnet?.network_id ?? '');
   const effectiveNet = networkId || free[0]?.id || '';
   const errors = validateSubnet(f, t, isNew);
-  // editing: an emptied gateway field means "keep" (the provider cannot remove a gateway)
   if (!isNew && f.gatewayMode === 'custom' && !f.gateway.trim()) delete errors.gateway;
   const valid = !Object.values(errors).some(Boolean) && (!isNew || !!effectiveNet);
 

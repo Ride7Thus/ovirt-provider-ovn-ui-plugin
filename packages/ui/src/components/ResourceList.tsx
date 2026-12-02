@@ -121,7 +121,6 @@ export function ResourceList<T>(props: ResourceListProps<T>) {
     e.preventDefault();
     e.stopPropagation();
     resizing.current = true;
-    // freeze the current widths of all columns but the last, then move one edge
     const ths = [...(tableRef.current?.querySelectorAll<HTMLElement>(':scope > thead > tr > th') ?? [])];
     const base: Record<string, number> = {};
     props.columns.forEach((c, i) => {

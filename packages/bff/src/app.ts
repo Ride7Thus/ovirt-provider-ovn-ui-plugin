@@ -1,7 +1,17 @@
 // BFF: serves the SPA and proxies the provider APIs and the engine VMs API.
 // The browser only talks to this server (same origin as the engine through
 // Apache), so the provider needs no CORS. The SSO token passes through as
-// X-Auth-Token; the BFF neither validates nor stores it.
+// X-Auth-Token; the BFF neither validates nor stores it. Request bodies are
+// forwarded as they are.
+//
+// /api/engine/vms: names, status, cluster and host of the VMs behind ports'
+// device_id. Not with ?follow=cluster,host: the engine answers 500 for the
+// whole list when following one link fails. Clusters and hosts are joined by
+// id instead and are optional: only the VM names matter for the topology.
+//
+// /api/capabilities: which APIs are usable (the load balancer API is off with
+// octavia-port = 0). Cached per token: the probe needs no token, but the mock
+// serves several providers keyed by token.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
@@ -28,7 +38,6 @@ export function buildApp(cfg: Config): FastifyInstance {
     bodyTimeout: cfg.timeoutMs,
   });
 
-  // raw bodies: forwarded as they are
   app.removeAllContentTypeParsers();
   app.addContentTypeParser('*', { parseAs: 'buffer' }, (_req, body, done) => done(null, body));
 
@@ -73,7 +82,6 @@ export function buildApp(cfg: Config): FastifyInstance {
     app.all(`/api/${prefix}`, (req, reply) => proxy(base, req, reply));
   }
 
-  // ---- engine VMs (names, status, cluster, host) for ports' device_id
   const vmCache = new Map<string, { at: number; vms: VmView[] }>();
   app.get('/api/engine/vms', async (req, reply) => {
     if (!cfg.engineUrl) return reply.code(503).send(errorBody(503, 'The engine API is not configured', 'Service Unavailable'));
@@ -91,9 +99,6 @@ export function buildApp(cfg: Config): FastifyInstance {
       if (res.statusCode >= 400) throw new EngineError(res.statusCode, `${cfg.engineUrl}/api/${name}`, text);
       return JSON.parse(text || '{}') as Record<string, any[] | undefined>;
     };
-    // no ?follow=cluster,host: the engine answers 500 for the whole list when
-    // following one link fails; clusters and hosts are joined by id instead
-    // and are optional (only the VM names matter for the topology)
     const namesOf = async (name: string, key: string) => {
       try {
         return new Map(((await get(name))[key] ?? []).map((x) => [x.id as string, x.name as string]));
@@ -125,9 +130,6 @@ export function buildApp(cfg: Config): FastifyInstance {
     }
   });
 
-  // ---- capabilities: which APIs are usable (LB may be disabled with octavia-port=0)
-  // (cached per token: the probe itself needs no token, but the mock serves
-  // several providers keyed by token)
   const capsCache = new Map<string, { at: number; lb: boolean }>();
   app.get('/api/capabilities', async (req) => {
     const token = typeof req.headers['x-auth-token'] === 'string' ? req.headers['x-auth-token'] : '';

@@ -1,4 +1,10 @@
-import { test as base, expect, type Page } from '@playwright/test';
+// Playwright fixtures: open the UI or the fake WebAdmin with a fresh mock
+// session; contractGuard fails every test whose traffic (requests or mock
+// answers) is outside the contracts. shot() takes the review screenshots:
+// windows grow for scrolling dialogs and pages, toasts are hidden over
+// dialogs and graphs fit their containers right before the shot. A tooltip
+// to show is hovered last (opts.hover): resizing the window may drop it.
+import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { callLog, newSession, type Scenario } from './mock';
 
 export const UI_PATH = '/ovirt-provider-ovn-ui/';
@@ -51,7 +57,6 @@ export const test = base.extend<Fixtures>({
       return token;
     });
   },
-  // Every test fails if the UI sent (or the mock answered) anything outside the contracts.
   contractGuard: [
     async ({ tokens }, use, testInfo) => {
       await use();
@@ -71,13 +76,11 @@ export { expect };
  * Screenshot for visual review, stored as screenshots/<section>/<name>.png and
  * compared with the committed file (`make screenshots` re-takes them).
  */
-export async function shot(page: Page, section: string, name: string, opts: { fullPage?: boolean; tall?: boolean } = {}) {
-  // dialogs whose form scrolls: a taller window so that the whole form is visible
+export async function shot(page: Page, section: string, name: string, opts: { fullPage?: boolean; tall?: boolean; hover?: Locator } = {}) {
   const hasDialog = (await page.getByRole('dialog').count()) > 0;
   const scrolls = await page.evaluate(() =>
     [...document.querySelectorAll('.pf-v5-c-modal-box__body')].some((e) => e.scrollHeight > e.clientHeight + 1),
   );
-  // pages that scroll inside the PatternFly main container: grow the window to the content
   const mainOverflow = await page.evaluate(() => {
     const m = document.querySelector('.pf-v5-c-page__main');
     return m ? m.scrollHeight - m.clientHeight : 0;
@@ -89,11 +92,13 @@ export async function shot(page: Page, section: string, name: string, opts: { fu
   if (!hasDialog && mainOverflow > 0) height = Math.min(3000, height + mainOverflow);
   const resized = !!size && height !== size.height;
   if (resized) await page.setViewportSize({ width: size!.width, height });
-  // toasts of earlier actions would cover the dialog
   const hide = hasDialog ? await page.addStyleTag({ content: '[data-testid="toasts"] { display: none !important; }' }) : null;
   await settle(page);
-  // graphs fit their (possibly resized) containers right before the shot
   await page.evaluate(() => (window as unknown as { __ovnRefit?: Set<() => void> }).__ovnRefit?.forEach((f) => f()));
+  if (opts.hover) {
+    await opts.hover.hover();
+    await expect(page.getByRole('tooltip')).toBeVisible();
+  }
   await expect(page).toHaveScreenshot([section, `${name}.png`], { fullPage: opts.fullPage ?? true });
   await hide?.evaluate((el) => (el as Element).remove());
   if (resized) await page.setViewportSize(size!);
