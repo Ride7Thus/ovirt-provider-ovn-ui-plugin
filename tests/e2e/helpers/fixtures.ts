@@ -4,6 +4,8 @@
 // windows grow for scrolling dialogs and pages, toasts are hidden over
 // dialogs and graphs fit their containers right before the shot. A tooltip
 // to show is hovered last (opts.hover): resizing the window may drop it.
+// settle() waits for network idle at most 10 s: Firefox sometimes never
+// reports it; the tests' own expectations wait for the content anyway.
 import { test as base, expect, type Locator, type Page } from '@playwright/test';
 import { callLog, newSession, type Scenario } from './mock';
 
@@ -27,7 +29,7 @@ interface Fixtures {
 }
 
 async function settle(page: Page) {
-  await page.waitForLoadState('networkidle');
+  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => undefined);
   await page.evaluate(() => document.fonts.ready);
 }
 
