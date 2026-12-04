@@ -74,8 +74,13 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     }
   });
 
-  const sendError = (reply: FastifyReply, status: number, message: string) =>
-    reply.code(status).send({ error: { message, code: status, title: TITLES[status] ?? 'Error' } });
+  /** Error body; the load balancer API adds Octavia's fault fields (provider 1.3.1) with the same text. */
+  const errorBody = (api: ApiName | undefined, status: number, message: string) => {
+    const error = { message, code: status, title: TITLES[status] ?? 'Error' };
+    if (api !== 'lb') return { error };
+    return { faultcode: status >= 500 ? 'Server' : 'Client', faultstring: message, debuginfo: null, error };
+  };
+  const sendError = (reply: FastifyReply, status: number, message: string, api?: ApiName) => reply.code(status).send(errorBody(api, status, message));
 
   const apiRoute = (api: ApiName) => async (req: FastifyRequest, reply: FastifyReply) => {
     const rest = (req.params as { '*': string })['*'] ?? '';
@@ -83,8 +88,8 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     const query = Object.fromEntries(Object.entries((req.query as Record<string, string | string[]>) ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v[0] : v]));
     const m = contracts.match(api, req.method, path);
     if (!m) {
-      if (contracts.pathExists(api, path)) return sendError(reply, 405, `Method ${req.method} is not allowed on ${path}`);
-      return sendError(reply, 404, `Incorrect path: ${path}`);
+      if (contracts.pathExists(api, path)) return sendError(reply, 405, `Method ${req.method} is not allowed on ${path}`, api);
+      return sendError(reply, 404, `Incorrect path: ${path}`, api);
     }
     const { op, params } = m;
     const key = `${api}:${op.operationId}`;
@@ -94,7 +99,7 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     const token = req.headers['x-auth-token'];
     if (op.secured) {
       session = typeof token === 'string' ? sessions.get(token) : undefined;
-      if (!session) return sendError(reply, 403, 'Invalid or missing token');
+      if (!session) return sendError(reply, 403, 'Invalid or missing token', api);
     } else if (typeof token === 'string') {
       session = sessions.get(token);
     }
@@ -103,7 +108,7 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     const reqErrors = contracts.validateRequest(op, req.body ?? {});
     if (op.requestSchema && reqErrors.length) {
       violations.push({ op: key, token: typeof token === 'string' ? token : undefined, kind: 'request', errors: reqErrors });
-      return sendError(reply, 400, `Contract violation in request of ${op.operationId}: ${reqErrors.join('; ')}`);
+      return sendError(reply, 400, `Contract violation in request of ${op.operationId}: ${reqErrors.join('; ')}`, api);
     }
 
     let status: number;
@@ -111,7 +116,7 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
     const fault = session?.takeFault(key);
     if (fault) {
       status = fault.status;
-      body = { error: { message: fault.message, code: fault.status, title: TITLES[fault.status] ?? 'Error' } };
+      body = errorBody(api, fault.status, fault.message);
     } else {
       try {
         const h = handlers[api][op.operationId];
@@ -122,7 +127,7 @@ export function buildMock(opts: MockOptions = {}): FastifyInstance {
       } catch (e) {
         status = e instanceof HttpError ? e.status : 500;
         const message = e instanceof Error ? e.message : String(e);
-        body = { error: { message, code: status, title: TITLES[status] ?? 'Error' } };
+        body = errorBody(api, status, message);
         if (!(e instanceof HttpError)) app.log.error(e);
       }
     }

@@ -117,10 +117,13 @@ export interface components {
         Service: {
             endpoints: components["schemas"]["Endpoint"][];
             endpoints_links: unknown[];
+            /**
+             * @description load-balancer only when `[PROVIDER] octavia-port` is not 0.
+             * @enum {string}
+             */
+            type: "network" | "identity" | "compute" | "load-balancer";
             /** @enum {string} */
-            type: "network" | "identity" | "compute";
-            /** @enum {string} */
-            name: "neutron" | "keystone" | "nova";
+            name: "neutron" | "keystone" | "nova" | "octavia";
         };
         Access: {
             access: {

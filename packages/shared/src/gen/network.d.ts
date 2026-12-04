@@ -422,6 +422,8 @@ export interface components {
          * @example 2026-11-29T14:00:00Z
          */
         Timestamp: string | null;
+        /** @description Free text, stored in the external_ids of the OVN row (`ovirt_description`). Empty when it was never set. */
+        Description: string;
         /** @description The single tenant of the provider, from its configuration. */
         TenantId: string;
         Error: {
@@ -463,10 +465,24 @@ export interface components {
         Network: {
             id: components["schemas"]["Uuid"];
             name: string;
+            description: components["schemas"]["Description"];
             tenant_id: components["schemas"]["TenantId"];
             /** @constant */
             status: "ACTIVE";
+            /**
+             * @description An OVN logical switch can not be disabled.
+             * @constant
+             */
+            admin_state_up: true;
+            /** @description As set by the client; false when never set. Kept for clients that look for external networks, the provider does not restrict router gateways or floating IPs to them. */
+            "router:external": boolean;
             port_security_enabled: boolean;
+            /**
+             * @description Whether the VMs of the network get the metadata service of
+             *     ovirt-ovn-metadata-agent at 169.254.169.254. false for networks
+             *     created before the attribute existed. See docs/specs/metadata.md.
+             */
+            ovn_metadata_enabled: boolean;
             /** @description The MTU of the network, or the configured DHCP MTU when none is set. */
             mtu: number;
             /**
@@ -481,10 +497,35 @@ export interface components {
         };
         NetworkUpdate: {
             name?: string;
+            description?: components["schemas"]["Description"];
+            /**
+             * @description Only true is accepted; false answers 400.
+             * @constant
+             */
+            admin_state_up?: true;
+            "router:external"?: boolean;
+            /**
+             * @description The multiprovider extension, as Terraform sends it: one segment,
+             *     taken as the provider:* attributes, which can not be given as
+             *     well. A segmentation id of 0 or null means none.
+             */
+            segments?: {
+                /** @enum {string} */
+                "provider:network_type"?: "flat" | "vlan";
+                "provider:physical_network"?: string;
+                "provider:segmentation_id"?: number | string | null;
+            }[];
             /** @description At most `max-allowed-mtu` of the provider configuration, unless that is 0. */
             mtu?: number;
             /** @default false */
             port_security_enabled?: boolean;
+            /**
+             * @description Turns the metadata service on or off. Not allowed together with
+             *     a physical network (400). When left out: unchanged on update, the
+             *     provider's `ovn-metadata-enabled-default` on create (false for a
+             *     network with a physical network).
+             */
+            ovn_metadata_enabled?: boolean;
             /**
              * @description Connects the network to a physical network. `flat` needs
              *     `provider:physical_network`, `vlan` needs it and
@@ -509,6 +550,7 @@ export interface components {
             id: components["schemas"]["Uuid"];
             /** @description Only present when the subnet has a name. */
             name?: string;
+            description: components["schemas"]["Description"];
             cidr: components["schemas"]["Cidr"];
             network_id: components["schemas"]["Uuid"];
             /** @enum {integer} */
@@ -526,6 +568,7 @@ export interface components {
         };
         SubnetUpdate: {
             name?: string;
+            description?: components["schemas"]["Description"];
             gateway_ip?: components["schemas"]["IpAddress"];
             dns_nameservers?: components["schemas"]["IpAddress"][];
             /**
@@ -538,6 +581,7 @@ export interface components {
         };
         SubnetCreate: {
             network_id: components["schemas"]["Uuid"];
+            description?: components["schemas"]["Description"];
             cidr: components["schemas"]["Cidr"];
             /**
              * @description Must match the version of `cidr` and `gateway_ip`.
@@ -569,12 +613,18 @@ export interface components {
         Port: {
             id: components["schemas"]["Uuid"];
             name: string;
+            description: components["schemas"]["Description"];
             network_id: components["schemas"]["Uuid"];
             tenant_id: components["schemas"]["TenantId"];
             /** @description Only present when OVN has an address for the port. */
             mac_address?: string;
-            /** @description True only when the port is both enabled and up in OVN. */
+            /** @description The administrative state, as set by the client (`Logical_Switch_Port.enabled`); true unless it was set to false. Since 1.3.1; before, it was true only when the port was also up. */
             admin_state_up: boolean;
+            /**
+             * @description ACTIVE when the port is enabled and up in OVN (a chassis has bound it), DOWN otherwise.
+             * @enum {string}
+             */
+            status: "ACTIVE" | "DOWN";
             device_id?: string;
             /**
              * @example oVirt
@@ -590,6 +640,7 @@ export interface components {
         };
         PortUpdate: {
             name?: string;
+            description?: components["schemas"]["Description"];
             /** @example 00:1a:4a:16:01:51 */
             mac_address?: string;
             admin_state_up?: boolean;
@@ -601,7 +652,8 @@ export interface components {
                 subnet_id?: components["schemas"]["Uuid"];
             }[];
             port_security_enabled?: boolean;
-            security_groups?: components["schemas"]["Uuid"][];
+            /** @description Ids of security groups; the default group may also be given by any spelling of its name (default, Default, DEFAULT, ...). */
+            security_groups?: string[];
         };
         PortCreate: components["schemas"]["PortUpdate"] & {
             network_id: components["schemas"]["Uuid"];
@@ -638,6 +690,7 @@ export interface components {
         Router: {
             id: components["schemas"]["Uuid"];
             name: string;
+            description: components["schemas"]["Description"];
             admin_state_up: boolean;
             /** @enum {string} */
             status: "ACTIVE" | "INACTIVE";
@@ -652,9 +705,17 @@ export interface components {
         };
         RouterUpdate: {
             name?: string;
+            description?: components["schemas"]["Description"];
             /** @default true */
             admin_state_up?: boolean;
-            external_gateway_info?: components["schemas"]["ExternalGatewayInfoRequest"];
+            /**
+             * @description On an update, `{}` or `null` removes the router's external
+             *     gateway and releases its address, as in neutron (`openstack
+             *     router unset --external-gateway`); leaving the attribute out
+             *     keeps the gateway. On a create, both mean no gateway. The
+             *     gateway's `ip_address` must belong to its subnet.
+             */
+            external_gateway_info?: components["schemas"]["ExternalGatewayInfoRequest"] | Record<string, never> | null;
             /**
              * @description Replaces the static routes set by the client. The default route
              *     of the external gateway is kept, and a router with an external
@@ -759,6 +820,7 @@ export interface components {
             security_group_rules: components["schemas"]["SecurityGroupRule"][];
         };
         SecurityGroupCreate: {
+            /** @description Any spelling of "default" (any case, with _ - . or spaces) is reserved for the default security group (oVirt's Default) and answers 409, as does renaming a group to it. The default group itself is found under any spelling, by id or name, and exists from the first read of security groups on. */
             name: string;
             description?: string;
             tenant_id?: string;
@@ -1234,7 +1296,17 @@ export interface operations {
     };
     listPorts: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description As in Neutron, `ip_address=<ip>`, `subnet_id=<id>` or
+                 *     `ip_address_substr=<text>`, repeatable: values of one key are
+                 *     alternatives, different keys must all match one fixed IP of the
+                 *     port. A list sent as its Python repr (`['ip_address=<ip>']`, as
+                 *     openstacksdk 4.x does) is understood too. Other attributes of a
+                 *     port filter by equality.
+                 */
+                fixed_ips?: string[];
+            };
             header?: never;
             path?: never;
             cookie?: never;

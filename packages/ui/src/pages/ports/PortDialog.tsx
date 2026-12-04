@@ -1,13 +1,15 @@
 // New / Edit Port. The device is a VM, none or a custom device id/owner. A
 // port of the engine (device_id = vNIC id) keeps its device_id while its VM
 // stays selected. Addresses are only rewritten when fixed_ips or the MAC change, so neither
-// is sent unchanged.
+// is sent unchanged. A static IP the provider reports as taken by a port it
+// does not list (the metadata port of the network) is shown at the IP field.
 import { Alert, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { useMemo, useState } from 'react';
-import { cidrContains, isValidMac, parseCidr, type Port, type PortCreate, type PortUpdate } from '@ovn-ui/shared';
+import { cidrContains, isValidMac, parseCidr, takenIpOf, type Port, type PortCreate, type PortUpdate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
 import { keys, useApiMutation, useNetworks, usePorts, useSecurityGroups, useSubnets, useVms } from '../../app/data';
-import { FormModal } from '../../components/Dialogs';
+import { rememberTakenIp, useTakenIps } from '../../app/takenIps';
+import { FormModal, ShownInField } from '../../components/Dialogs';
 import { useT } from '../../i18n';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 
@@ -69,6 +71,7 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       .flatMap((p) => p.fixed_ips.map((f) => f.ip_address))
       .concat(subnet?.gateway_ip ? [subnet.gateway_ip] : []),
   );
+  const takenIps = useTakenIps(netId);
 
   const errors = {
     ip:
@@ -77,7 +80,9 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
           ? t('port.errIp', { cidr: subnet.cidr })
           : usedIps.has(s.ip.trim())
             ? t('port.errIpUsed', { ip: s.ip.trim() })
-            : undefined
+            : takenIps.has(s.ip.trim())
+              ? t('port.errIpReserved', { ip: s.ip.trim() })
+              : undefined
         : undefined,
     mac: s.mac.trim() && !isValidMac(s.mac) ? t('port.errMac') : undefined,
     network: !netId ? 'required' : undefined,
@@ -130,10 +135,23 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
     },
   );
 
+  const submit = async () => {
+    try {
+      return await save.mutateAsync(undefined);
+    } catch (e) {
+      const ip = takenIpOf(e);
+      if (ip && s.ipMode === 'static' && ip === s.ip.trim()) {
+        rememberTakenIp(netId, ip);
+        throw new ShownInField(ip);
+      }
+      throw e;
+    }
+  };
+
   const vmOptions = [...(vms.data ?? [])].sort((a, b) => a.name.localeCompare(b.name));
 
   return (
-    <FormModal id="port" title={t(isNew ? 'port.newTitle' : 'port.editTitle')} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} canSubmit={valid} variant="medium">
+    <FormModal id="port" title={t(isNew ? 'port.newTitle' : 'port.editTitle')} isOpen onClose={onClose} onSubmit={submit} canSubmit={valid} variant="medium">
       <FormGroup label={t('port.network')} fieldId="port-network" isRequired>
         <FormSelect id="port-network" value={netId} onChange={(_e, v) => onNetwork(v)} isDisabled={!isNew || !!networkId}>
           {sortedNets.map((n) => (

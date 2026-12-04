@@ -7,7 +7,9 @@
 // disable/enable keeps the rest of a router (admin_state_up is always sent);
 // rule descriptions are dropped (provider-issues #12), so rules are selected
 // by port; a gateway without address gets the first free one; rename and
-// disable work in one PUT (provider-issues #13, #14).
+// disable work in one PUT (provider-issues #13, #14); the metadata port of a
+// network takes the first free host address after the gateway (.2) and a port
+// asking for it gets "already in use".
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../../e2e/helpers/fixtures';
 
@@ -66,6 +68,37 @@ test('networks and subnets: create, details, remove', async ({ page, openApp }) 
   await page.getByTestId('tab-allocations').click();
   await expect(page.getByTestId('list-subnet-ports')).toContainText('web-01');
   await shot(page, '03-subnets', '01-details-allocations');
+});
+
+test('metadata service: network with it, the address of its metadata port is reserved', async ({ page, openApp }) => {
+  await openApp('/networks');
+  await page.getByTestId('action-new').click();
+  const d = dialog(page, 'network');
+  await d.locator('#net-name').fill(n('meta-net'));
+  await d.locator('#net-metadata').check();
+  await d.locator('#net-with-subnet').check();
+  await d.locator('#net-subnet-cidr').fill('10.78.0.0/24');
+  await d.getByTestId('dialog-ok').click();
+  await page.getByTestId(`link-${n('meta-net')}`).click();
+  await expect(page.getByTestId('fields')).toContainText(/Metadata service\s*Yes/);
+
+  await openApp('/ports');
+  await page.getByTestId('action-new').click();
+  const p = dialog(page, 'port');
+  await selectByText(p.locator('#port-network'), n('meta-net'));
+  await p.locator('#port-ip-static').check();
+  await p.locator('#port-ip-value').fill('10.78.0.2');
+  await p.getByTestId('dialog-ok').click();
+  await expect(p).toContainText('10.78.0.2 is reserved by the provider');
+  await expect(p.getByTestId('dialog-error')).toHaveCount(0);
+  await shot(page, '04-ports', '03-new-dialog-ip-reserved');
+  await p.getByTestId('dialog-cancel').click();
+
+  await openApp('/networks');
+  await selectRow(page, 'networks', n('meta-net'));
+  await page.getByTestId('action-remove').click();
+  await dialog(page, 'remove-network').getByTestId('dialog-ok').click();
+  await expect(page.getByTestId('list-networks')).not.toContainText(n('meta-net'));
 });
 
 test('ports: VM names, create with a static IP, edit, remove', async ({ page, openApp }) => {

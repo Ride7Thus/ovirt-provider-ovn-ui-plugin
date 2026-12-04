@@ -1,27 +1,38 @@
 // Networking API (Neutron v2.0 subset) with the semantics of ovirt-provider-ovn.
 //
 // Router quirks of the provider: an update without admin_state_up enables the
-// router; an empty external_gateway_info does not remove the gateway, removing
-// the gateway port does; "routes" never lists the default route the provider
+// router; external_gateway_info {} or null removes the gateway (1.3.1), as does
+// removing the gateway port; "routes" never lists the default route the provider
 // adds via the gateway, and a default route cannot go with a gateway; a
 // gateway without address gets the first free one (the same network again
 // keeps the current address). An interface used by floating IPs or routing
 // load balancer members to another subnet cannot be removed.
+//
+// Provider 1.3.1: a port has status (ACTIVE when enabled and bound) apart from
+// admin_state_up; ports created before their network's subnet get an address
+// when it is created; any spelling of "default" is a reserved group name.
+//
+// OVN metadata service (provider 1.3.0): a network with ovn_metadata_enabled
+// has a hidden metadata port whose IP is taken: a port or VIP asking for it
+// gets "already in use" / "already allocated", as from the provider.
 import {
   allocationPool,
   cidrContains,
+  cidrLast,
+  formatIp,
   isValidMac,
   nextFreeIp,
   parseCidr,
   parseIp,
   type FloatingIp,
   type Network,
+  type Port,
   type Router,
   type SecurityGroup,
   type SecurityGroupRule,
   type Subnet,
 } from '@ovn-ui/shared';
-import { DEFAULT_SG_NAME, HttpError, TENANT_ID, get, type PortRec, type Session } from './state';
+import { DEFAULT_SG_NAME, HttpError, TENANT_ID, get, portStatus, type PortRec, type Session } from './state';
 
 export interface Req {
   params: Record<string, string>;
@@ -62,7 +73,38 @@ function usedIps(s: Session, networkId: string): string[] {
   }
   const sub = subnetOfNetwork(s, networkId);
   if (sub?.gateway_ip) ips.push(sub.gateway_ip);
+  const meta = s.metadataIps.get(networkId);
+  if (meta) ips.push(meta);
   return ips;
+}
+
+/**
+ * The metadata port of a network: exists while ovn_metadata_enabled is on, the
+ * network has an IPv4 subnet and no physical network. Its IP is the first free
+ * host address, not the gateway and not the first host address (OVN keeps it;
+ * not for /30 and smaller), and is kept while it stays valid.
+ */
+export function syncMetadata(s: Session, networkId: string) {
+  const net = s.networks.get(networkId);
+  const sub = subnetOfNetwork(s, networkId);
+  const cidr = sub ? parseCidr(sub.cidr) : null;
+  if (!net?.ovn_metadata_enabled || net['provider:network_type'] || !cidr || cidr.version !== 4) {
+    s.metadataIps.delete(networkId);
+    return;
+  }
+  const current = s.metadataIps.get(networkId);
+  if (current && cidrContains(cidr, current) && current !== sub!.gateway_ip) return;
+  s.metadataIps.delete(networkId);
+  const used = new Set(usedIps(s, networkId));
+  const first = cidr.prefix < 30 ? cidr.network + 2n : cidr.network + 1n;
+  for (let v = first; v < cidrLast(cidr); v++) {
+    const ip = formatIp({ version: 4, value: v });
+    if (!used.has(ip)) {
+      s.metadataIps.set(networkId, ip);
+      return;
+    }
+  }
+  throw new HttpError(409, `No free IP address for the metadata port of network ${networkId}`);
 }
 
 function allocateIp(s: Session, networkId: string, requested?: string): { ip: string; subnet: Subnet } | null {
@@ -74,7 +116,7 @@ function allocateIp(s: Session, networkId: string, requested?: string): { ip: st
   const cidr = parseCidr(sub.cidr)!;
   if (requested) {
     if (!cidrContains(cidr, requested)) throw new HttpError(400, `IP address ${requested} is not in subnet ${sub.cidr}`);
-    if (usedIps(s, networkId).includes(requested)) throw new HttpError(409, `IP address ${requested} is already in use on network ${networkId}`);
+    if (usedIps(s, networkId).includes(requested)) throw new HttpError(400, `The ip ${requested} specified is already in use on network ${networkId}`);
     return { ip: requested, subnet: sub };
   }
   const ip = nextFreeIp(cidr, usedIps(s, networkId));
@@ -120,6 +162,14 @@ function fipsOfRouter(s: Session, routerId: string): FloatingIp[] {
   return [...s.floatingips.values()].filter((f) => f.router_id === routerId);
 }
 
+/** Any spelling of "default" is reserved for the default group (provider 1.3.1), also in a PUT of that group. */
+function reservedSgName(name: unknown) {
+  if (typeof name === 'string' && name.replace(/[\s_.-]/g, '').toLowerCase() === 'default') {
+    throw new HttpError(409, `The name '${name}' is reserved for the default security group`);
+  }
+}
+
+/** The default group exists from the first read of security groups or the first port that needs it. */
 function ensureDefaultSg(s: Session): SecurityGroup {
   const existing = [...s.securityGroups.values()].find((g) => g.name === DEFAULT_SG_NAME);
   if (existing) return existing;
@@ -213,14 +263,15 @@ function fipView(s: Session, f: FloatingIp): FloatingIp {
       admin_state_up: p.admin_state_up,
       device_id: p.device_id ?? null,
       device_owner: p.device_owner ?? null,
-      status: p.admin_state_up ? 'ACTIVE' : 'DOWN',
+      status: portStatus(p),
     },
   };
 }
 
-function portView(p: PortRec) {
-  const { internal: _internal, ...rest } = p;  
-  return rest;
+function portView(p: PortRec): Port {
+  const { internal: _internal, up: _up, ...rest } = p;
+  const router = p.device_owner === 'network:router_interface' || p.device_owner === 'network:router_gateway';
+  return { ...rest, ...(router ? { mac_address: 'router' } : {}), description: p.description ?? '', status: portStatus(p) };
 }
 
 function validateProvider(b: Record<string, unknown>) {
@@ -240,10 +291,18 @@ function validateProvider(b: Record<string, unknown>) {
 }
 
  
-function applyNetwork(net: Network, b: any) {
+/** A PUT replaces the physical network; ovn_metadata_enabled left out is kept (create: false, the default config). */
+function applyNetwork(net: Network, b: any, label = net.id) {
+  if ((b.ovn_metadata_enabled ?? net.ovn_metadata_enabled) && b['provider:physical_network']) {
+    throw new HttpError(400, `Network ${label} has a physical network (provider:physical_network): the OVN metadata service is not available on it`);
+  }
+  if (b.admin_state_up === false) throw new HttpError(400, 'admin_state_up false is not supported for networks: an OVN logical switch can not be disabled');
   if (b.name !== undefined) net.name = b.name;
+  if (b.description !== undefined) net.description = b.description;
+  if (b['router:external'] !== undefined) net['router:external'] = b['router:external'];
   if (b.mtu !== undefined) net.mtu = b.mtu;
   if (b.port_security_enabled !== undefined) net.port_security_enabled = b.port_security_enabled;
+  if (b.ovn_metadata_enabled !== undefined) net.ovn_metadata_enabled = b.ovn_metadata_enabled;
   delete net['provider:network_type'];
   delete net['provider:physical_network'];
   delete net['provider:segmentation_id'];
@@ -254,7 +313,7 @@ function applyNetwork(net: Network, b: any) {
   }
 }
 
-/** A physical network has a localnet port (listed by GET /ports: no owner, MAC "unknown", down). */
+/** A physical network has a localnet port (listed by GET /ports: no owner, MAC "unknown", enabled, status DOWN). */
 function syncLocalnet(s: Session, net: Network) {
   const existing = [...s.ports.values()].find((p) => p.network_id === net.id && p.name === 'localnet_port');
   if (net['provider:network_type'] && !existing) {
@@ -265,7 +324,7 @@ function syncLocalnet(s: Session, net: Network) {
       network_id: net.id,
       tenant_id: TENANT_ID,
       mac_address: 'unknown',
-      admin_state_up: false,
+      admin_state_up: true,
       fixed_ips: [],
       port_security_enabled: false,
       security_groups: [],
@@ -308,8 +367,19 @@ export const networkHandlers: Record<string, Handler> = {
     const b = r.body.network ?? {};
     if (!b.name) throw new HttpError(400, 'Network name is a required parameter');
     validateProvider(b);
-    const net: Network = { id: s.uuid(), name: b.name, tenant_id: TENANT_ID, status: 'ACTIVE', port_security_enabled: false, mtu: DHCP_MTU };
-    applyNetwork(net, b);
+    const net: Network = {
+      id: s.uuid(),
+      name: b.name,
+      description: '',
+      tenant_id: TENANT_ID,
+      status: 'ACTIVE',
+      admin_state_up: true,
+      'router:external': false,
+      port_security_enabled: false,
+      ovn_metadata_enabled: false,
+      mtu: DHCP_MTU,
+    };
+    applyNetwork(net, b, b.name);
     s.networks.set(net.id, net);
     syncLocalnet(s, net);
     return { status: 201, body: { network: net } };
@@ -320,6 +390,7 @@ export const networkHandlers: Record<string, Handler> = {
     validateProvider(b);
     applyNetwork(net, b);
     syncLocalnet(s, net);
+    syncMetadata(s, net.id);
     return { status: 200, body: { network: net } };
   },
   deleteNetwork: (s, r) => {
@@ -330,6 +401,7 @@ export const networkHandlers: Record<string, Handler> = {
     if (lb) throw new HttpError(409, `Network ${net.id} is used by load balancer ${lb.id}`);
     for (const sub of [...s.subnets.values()]) if (sub.network_id === net.id) s.subnets.delete(sub.id);
     for (const p of [...s.ports.values()]) if (p.network_id === net.id) s.ports.delete(p.id);
+    s.metadataIps.delete(net.id);
     s.networks.delete(net.id);
     return { status: 204 };
   },
@@ -362,6 +434,7 @@ export const networkHandlers: Record<string, Handler> = {
       id: s.uuid(),
       cidr: b.cidr,
       network_id: net.id,
+      description: b.description ?? '',
       ip_version: b.ip_version,
       tenant_id: TENANT_ID,
       enable_dhcp: true,
@@ -375,6 +448,12 @@ export const networkHandlers: Record<string, Handler> = {
     if (b.gateway_ip) sub.gateway_ip = b.gateway_ip;
     if (mode) sub.ipv6_address_mode = mode as Subnet['ipv6_address_mode'];
     s.subnets.set(sub.id, sub);
+    syncMetadata(s, net.id);
+    for (const p of s.ports.values()) {
+      if (p.network_id !== net.id || p.internal || p.fixed_ips.length) continue;
+      const alloc = allocateIp(s, net.id);
+      if (alloc) p.fixed_ips = [{ ip_address: alloc.ip, subnet_id: sub.id }];
+    }
     return { status: 201, body: { subnet: sub } };
   },
   updateSubnet: (s, r) => {
@@ -386,7 +465,9 @@ export const networkHandlers: Record<string, Handler> = {
       sub.gateway_ip = b.gateway_ip;
     }
     if (b.name !== undefined) sub.name = b.name;
+    if (b.description !== undefined) sub.description = b.description;
     if (b.dns_nameservers !== undefined) sub.dns_nameservers = b.dns_nameservers;
+    syncMetadata(s, sub.network_id);
     return { status: 200, body: { subnet: sub } };
   },
   deleteSubnet: (s, r) => {
@@ -398,6 +479,7 @@ export const networkHandlers: Record<string, Handler> = {
     );
     if (lb) throw new HttpError(409, `Subnet ${sub.id} is used by load balancer ${lb.id}`);
     s.subnets.delete(sub.id);
+    syncMetadata(s, sub.network_id);
     for (const p of s.ports.values()) p.fixed_ips = p.fixed_ips.filter((f) => f.subnet_id !== sub.id);
     return { status: 204 };
   },
@@ -427,6 +509,7 @@ export const networkHandlers: Record<string, Handler> = {
     const p = newPort(s, {
       network_id: net.id,
       name: b.name ?? '',
+      description: b.description ?? '',
       admin_state_up: b.admin_state_up ?? true,
       port_security_enabled: portSec,
       security_groups: sgs,
@@ -458,7 +541,7 @@ export const networkHandlers: Record<string, Handler> = {
         throw e;
       }
     }
-    for (const k of ['name', 'admin_state_up', 'device_id', 'device_owner', 'binding:host_id', 'port_security_enabled'] as const) {
+    for (const k of ['name', 'description', 'admin_state_up', 'device_id', 'device_owner', 'binding:host_id', 'port_security_enabled'] as const) {
       if (b[k] !== undefined) (p as unknown as Record<string, unknown>)[k] = b[k];
     }
     if (b.security_groups !== undefined) {
@@ -488,6 +571,7 @@ export const networkHandlers: Record<string, Handler> = {
     const router: Router = {
       id: s.uuid(),
       name: b.name ?? '',
+      description: b.description ?? '',
       admin_state_up: b.admin_state_up ?? true,
       status: 'ACTIVE',
       tenant_id: TENANT_ID,
@@ -510,14 +594,17 @@ export const networkHandlers: Record<string, Handler> = {
     const router = get(s.routers, r.params.router_id, 'Router');
     const b = r.body.router ?? {};
     if (b.name !== undefined) router.name = b.name;
+    if (b.description !== undefined) router.description = b.description;
     router.admin_state_up = b.admin_state_up ?? true;
     router.status = router.admin_state_up ? 'ACTIVE' : 'INACTIVE';
     const gwInfo = b.external_gateway_info && Object.keys(b.external_gateway_info).length ? b.external_gateway_info : null;
+    const clearGw = 'external_gateway_info' in b && !gwInfo;
     if (b.routes !== undefined) {
-      validateRoutes(b.routes, !!(gwInfo ?? router.external_gateway_info));
+      validateRoutes(b.routes, !!gwInfo || (!clearGw && !!router.external_gateway_info));
       router.routes = b.routes;
     }
     if (gwInfo) setGateway(s, router, gwInfo);
+    if (clearGw) clearGateway(s, router);
     return { status: 200, body: { router } };
   },
   deleteRouter: (s, r) => {
@@ -569,9 +656,7 @@ export const networkHandlers: Record<string, Handler> = {
     if (!b.subnet_id && !b.port_id) throw new HttpError(400, 'One of subnet_id and port_id is required');
     const gw = gatewayPort(s, router.id);
     if (b.port_id && gw && gw.id === b.port_id) {
-      if (fipsOfRouter(s, router.id).length) throw new HttpError(409, `The gateway of router ${router.id} is used by floating IPs`);
-      s.ports.delete(gw.id);
-      router.external_gateway_info = null;
+      clearGateway(s, router);
       const subnetId = gw.fixed_ips[0]?.subnet_id ?? '';
       return { status: 200, body: { id: router.id, network_id: gw.network_id, port_id: gw.id, subnet_id: subnetId, subnet_ids: [subnetId], tenant_id: TENANT_ID } };
     }
@@ -614,7 +699,7 @@ export const networkHandlers: Record<string, Handler> = {
     const fipId = s.uuid();
     const holder = newPort(s, {
       network_id: net.id,
-      name: `floatingip-${fipId}`,
+      name: `fip-${fipId}`,
       device_id: fipId,
       device_owner: 'network:floatingip',
       fixed_ips: [{ ip_address: alloc!.ip, subnet_id: sub.id }],
@@ -665,21 +750,23 @@ export const networkHandlers: Record<string, Handler> = {
     return { status: 204 };
   },
 
-  listSecurityGroups: (s, r) => ({
-    status: 200,
-    body: { security_groups: filterItems([...s.securityGroups.values()].map((g) => sgWithRules(s, g)), r.query) },
-  }),
+  listSecurityGroups: (s, r) => {
+    ensureDefaultSg(s);
+    return { status: 200, body: { security_groups: filterItems([...s.securityGroups.values()].map((g) => sgWithRules(s, g)), r.query) } };
+  },
   showSecurityGroup: (s, r) => ({
     status: 200,
     body: { security_group: sgWithRules(s, get(s.securityGroups, r.params.security_group_id, 'Security group')) },
   }),
   createSecurityGroup: (s, r) => {
     const b = r.body.security_group ?? {};
+    reservedSgName(b.name);
     return { status: 201, body: { security_group: sgWithRules(s, createSg(s, b.name, b.description ?? '')) } };
   },
   updateSecurityGroup: (s, r) => {
     const g = get(s.securityGroups, r.params.security_group_id, 'Security group');
     const b = r.body.security_group ?? {};
+    reservedSgName(b.name);
     if (b.name !== undefined) g.name = b.name;
     if (b.description !== undefined) g.description = b.description;
     g.revision_number += 1;
@@ -723,6 +810,15 @@ function validateRoutes(routes: { destination: string; nexthop: string }[], hasG
 }
 
  
+/** Removes the external gateway and releases its address (PUT with {} or null, or remove_router_interface of the gateway port). */
+function clearGateway(s: Session, router: Router) {
+  const gw = gatewayPort(s, router.id);
+  if (!gw) return;
+  if (fipsOfRouter(s, router.id).length) throw new HttpError(409, `The gateway of router ${router.id} is used by floating IPs`);
+  s.ports.delete(gw.id);
+  router.external_gateway_info = null;
+}
+
 function setGateway(s: Session, router: Router, info: any) {
   const net = s.networks.get(info.network_id);
   if (!net) throw new HttpError(404, `Network ${info.network_id} does not exist`);

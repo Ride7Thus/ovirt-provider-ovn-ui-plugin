@@ -2,15 +2,16 @@
 
 Behaviour the UI works around, and contract drift, found while building the UI
 (`make e2e-real` checks against the real provider). Items marked **fixed** were
-fixed in `../ovirt-provider-ovn` (PR #5, 17b8ec90; PR #6, 8d25ac07) and the UI and the mock follow
-the fixed behaviour.
+fixed in `../ovirt-provider-ovn` (PR #5, 17b8ec90; PR #6, 8d25ac07; PR #13, 0889a16, not merged
+yet) and the UI and the mock follow the fixed behaviour. Checked against PR #13 (1.3.1): #3, #5–#7
+and #16 are still open.
 
 | # | Area | Issue | UI workaround |
 |---|---|---|---|
-| 1 | contracts | `identity-v2.yaml`: `Service.type`/`name` enums lack `load-balancer`/`octavia`, but `POST /tokens` returns them when `octavia-port` is set. Strict clients reject real token responses. | none needed (the UI does not validate token responses) |
+| 1 | contracts | `identity-v2.yaml`: `Service.type`/`name` enums lack `load-balancer`/`octavia`, but `POST /tokens` returns them when `octavia-port` is set. Strict clients reject real token responses. | **fixed** in the provider (PR #13) |
 | 2 | security groups | `PUT /security-groups/{id}` without `name` fails with 500 (`KeyError`). Documented in the contract and BACKLOG. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
 | 3 | routers | `PUT /routers/{id}` without `admin_state_up` sets it to true. | always sends the current `admin_state_up` |
-| 4 | routers | `PUT` with `external_gateway_info: null` or `{}` does not remove the gateway; only `remove_router_interface` with the gateway port id does. | "Clear gateway" uses `remove_router_interface` |
+| 4 | routers | `PUT` with `external_gateway_info: null` or `{}` does not remove the gateway; only `remove_router_interface` with the gateway port id does. | **fixed** in the provider (PR #13); "Clear gateway" sends `external_gateway_info: null` |
 | 5 | ports | changing `network_id` of a port fails with 500 (`ValueError`) instead of 400. | `network_id` is read-only in the edit dialog |
 | 6 | http | no CORS, `OPTIONS` answers 501. | BFF in the same origin |
 | 8 | contracts/routers | `ExternalGatewayInfo.external_fixed_ips[].ip_address`/`subnet_id` are nullable in `network-v2.yaml`, but a null address passes validation and `_reserve_network_ip()` fails with `TypeError` (500) instead of 400 or allocating an address. In the provider's `BACKLOG.md`. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
@@ -20,12 +21,17 @@ the fixed behaviour.
 | 12 | security groups | Rule `description` is lost: `ovndb/acls.py` `get_acl_external_ids()` stores it under `description`, `SecurityGroupRuleMapper` reads `ovirt_rule_description`, so every rule comes back with `description: null`. Found by `make e2e-real`. | **fixed** in the provider (17b8ec90); the UI uses the fixed behaviour |
 | 13 | routers | **Critical.** `PUT /routers/{id}` that changes `name` applies it in OVN, answers 404, and from then on the router is missing from `GET /routers` and `GET /routers/{id}` answers 404, until the provider restarts (its IDL cache loses the row). Meanwhile `GET /routers/<new name>` finds it. Not a regression (7f13f070 too). | **fixed** in the provider (8d25ac07) |
 | 14 | routers | `status` is wrong: `RouterMapper.row2rest()` tests `if row.enabled`, but `enabled` is an OVSDB optional (a list), so `[False]` gives `ACTIVE` and an unset `enabled` (`[]`, enabled) gives `INACTIVE`. | **fixed** in the provider (8d25ac07) |
+| 15 | ports | **A failed `POST /ports` still creates the port.** `OvnTransactionManager.transaction()` commits in `finally`, also when the block raises, and `add_port()` adds the LSP to the transaction before `_get_port_addesses_suffix()` checks the fixed IP. A static IP that is taken answers 400 "The ip X specified is already in use on network N" and leaves a port without an address on the network; the network then can not be removed ("Ports exist for the network"). The UI checks the addresses it knows, but the metadata port's (1.3.0) is not in `GET /ports`, so asking for it always hits this. `update_port()` has the same pattern (the other changes of the PUT are committed). Found by `make e2e-real` (1.3.0). | **fixed** in the provider (PR #13: a failed request commits nothing) |
+| 16 | ports/contracts | The IP of a network's metadata port (1.3.0) is not in the API (`GET /ports` leaves the port out, the network and subnet do not name it), so a client can not tell it apart from a free address before the request. | the "already in use" / "already allocated" answer is shown at the address field and remembered for the session |
 | 7 | docs | `docs/provider_api_description.adoc` still lists SNAT/DNAT and floating IPs as not implemented. | — |
 
 ## Behaviour confirmed against the real provider (make e2e-real)
 
 - `GET /ports` lists the localnet port of a physical network: `name: localnet_port`,
-  no `device_owner`, `mac_address: "unknown"`, no fixed IPs, `admin_state_up: false`.
+  no `device_owner`, `mac_address: "unknown"`, no fixed IPs, `status: DOWN`.
   The UI treats it as a service port ("Uplink to <physnet>"), the mock creates it.
-- Ports of VMs are `admin_state_up: false` until a chassis binds them (no ovn-controller
-  in the e2e-real setup), as documented in the contract.
+- Since 1.3.1 (PR #13) `admin_state_up` of a port is the administrative setting and
+  `status` tells whether it is up: `ACTIVE` once a chassis binds it, `DOWN` before (no
+  ovn-controller in the e2e-real setup). Router ports are `ACTIVE` (ovn-northd sets them
+  up) and have `mac_address: "router"`; floating IP ports are named `fip-<id>`. The UI
+  shows `status` as the port state and `admin_state_up` as "Enabled".

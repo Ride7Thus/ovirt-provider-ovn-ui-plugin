@@ -18,9 +18,10 @@ import {
   WizardStep,
 } from '@patternfly/react-core';
 import { useState } from 'react';
-import { cidrContains, parseCidr, type LoadBalancer, type LoadBalancerCreate } from '@ovn-ui/shared';
+import { cidrContains, parseCidr, takenIpOf, type LoadBalancer, type LoadBalancerCreate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
 import { freeIpIn, useApiMutation } from '../../app/data';
+import { rememberTakenIp, useTakenIps } from '../../app/takenIps';
 import { useT } from '../../i18n';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 import { NumField } from './LbDialogs';
@@ -47,9 +48,20 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
   const poolOn = l.enabled && p.enabled;
   const hmOn = poolOn && h.enabled && !!hmType.type;
   const used = new Set((ctx.ports.data ?? []).flatMap((x) => x.fixed_ips.map((f) => f.ip_address)).concat(subnet?.gateway_ip ? [subnet.gateway_ip] : []));
+  const taken = useTakenIps(subnet?.network_id);
+  const vip = d.vip.trim();
 
   const errs = {
-    vip: d.vipMode === 'static' ? (!subnet || !cidrContains(parseCidr(subnet.cidr)!, d.vip) ? t('fip.errIp', { cidr: subnet?.cidr ?? '' }) : used.has(d.vip.trim()) ? t('fip.errIpUsed', { ip: d.vip.trim() }) : undefined) : undefined,
+    vip:
+      d.vipMode === 'static'
+        ? !subnet || !cidrContains(parseCidr(subnet.cidr)!, d.vip)
+          ? t('fip.errIp', { cidr: subnet?.cidr ?? '' })
+          : used.has(vip)
+            ? t('fip.errIpUsed', { ip: vip })
+            : taken.has(vip)
+              ? t('port.errIpReserved', { ip: vip })
+              : undefined
+        : undefined,
     port: l.enabled && (!l.port || Number(l.port) < 1 || Number(l.port) > 65535) ? t('lb.errPort') : undefined,
     memberPort: poolOn && (!p.memberPort || Number(p.memberPort) < 1 || Number(p.memberPort) > 65535) ? t('lb.errPort') : undefined,
     timeout: hmOn && Number(h.timeout) > Number(h.delay) ? t('lb.errTimeout') : undefined,
@@ -92,6 +104,8 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
       onClose();
       onCreated?.(lb);
     } catch (e) {
+      const ip = takenIpOf(e);
+      if (ip && subnet && d.vipMode === 'static' && ip === vip) rememberTakenIp(subnet.network_id, ip);
       setError(e);
     }
   };
@@ -123,7 +137,7 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
               </FormSelect>
             </FormGroup>
             <FormGroup label={t('lb.vipAddress')} fieldId="wiz-vip-mode" role="radiogroup">
-              <Radio id="wiz-vip-auto" name="wiz-vip" label={t('lb.vipAuto')} description={<span className="ovn-mono">{freeIpIn(subnet, ctx.ports.data)}</span>} isChecked={d.vipMode === 'auto'} onChange={() => setD({ ...d, vipMode: 'auto' })} />
+              <Radio id="wiz-vip-auto" name="wiz-vip" label={t('lb.vipAuto')} description={<span className="ovn-mono">{freeIpIn(subnet, ctx.ports.data, taken)}</span>} isChecked={d.vipMode === 'auto'} onChange={() => setD({ ...d, vipMode: 'auto' })} />
               <Radio id="wiz-vip-static" name="wiz-vip" label={t('lb.vipStatic')} isChecked={d.vipMode === 'static'} onChange={() => setD({ ...d, vipMode: 'static' })} />
               {d.vipMode === 'static' && (
                 <div style={{ marginLeft: 24 }}>

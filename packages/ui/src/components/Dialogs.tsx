@@ -14,6 +14,9 @@ function ProviderError({ error }: { error: unknown }) {
   );
 }
 
+/** Thrown by an `onSubmit` that shows the provider error at its field: the dialog stays open without the alert. */
+export class ShownInField extends Error {}
+
 /**
  * WebAdmin-like dialog with a form. `onSubmit` runs the API calls; a thrown
  * provider error is shown inside the dialog and the dialog stays open.
@@ -52,7 +55,7 @@ export function FormModal({
       await onSubmit();
       onClose();
     } catch (err) {
-      setError(err);
+      if (!(err instanceof ShownInField)) setError(err);
     } finally {
       setBusy(false);
     }

@@ -88,19 +88,21 @@ function seedDefault(s: Session) {
     const host = status === 'up' ? hosts[s.vms.size % hosts.length] : undefined;
     const nicIds = nics.map((_n, i) => `${id.slice(0, 24)}${String(i + 1).padStart(12, '0')}`);
     s.vms.set(id, { id, name, status, cluster, host, nics: nicIds });
-    const ports = nics.map(([networkId, sg], i) =>
-      call(s, 'createPort', {
+    const ports = nics.map(([networkId, sg], i) => {
+      const port = call(s, 'createPort', {
         port: {
           network_id: networkId,
           name: `nic${i + 1}`,
           device_id: nicIds[i],
           device_owner: 'oVirt',
-          admin_state_up: status === 'up',
+          admin_state_up: true,
           ...(sg.length ? { security_groups: sg } : {}),
           ...(host ? { 'binding:host_id': host } : {}),
         },
-      }).port,
-    );
+      }).port;
+      s.ports.get(port.id)!.up = status === 'up';
+      return port;
+    });
     return { id, ports };
   };
   const web1 = vm('web-01', 'up', 'Production', [[web.id, [sgWeb.id]]]);
@@ -128,4 +130,5 @@ function seedDefault(s: Session) {
   fip(ext1.id, null, 'reserved', '203.0.113.99');
 
   if (s.lbEnabled) seedLoadBalancers(s, { webS, appS, dbS, ext2 });
+  call(s, 'updateNetwork', { network: { ovn_metadata_enabled: true } }, { network_id: app.id });
 }

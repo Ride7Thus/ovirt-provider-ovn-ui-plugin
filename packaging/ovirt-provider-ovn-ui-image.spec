@@ -63,6 +63,8 @@ fi
 %{_datadir}/%{service}/image.tar
 
 %changelog
+* Fri Dec 04 2026 Ride7Thus <dred924@gmail.com> - 0.2.0-1
+- Image of version 0.2.0
 * Wed Dec 02 2026 Ride7Thus <dred924@gmail.com> - 0.1.1-1
 - Image of version 0.1.1
 * Wed Dec 02 2026 Ride7Thus <dred924@gmail.com> - 0.1.0-1

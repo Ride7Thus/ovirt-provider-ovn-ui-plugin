@@ -22,6 +22,18 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The address of a provider "address taken" error: a port's fixed IP (400 "The
+ * ip X specified is already in use on network N") or a load balancer VIP (409
+ * "IP address X is already allocated in network N"). The address may belong
+ * to a port GET /ports does not list, such as the metadata port of a network.
+ */
+export function takenIpOf(e: unknown): string | null {
+  if (!(e instanceof ApiError)) return null;
+  const m = /^The ip (\S+) specified is already in use on network/.exec(e.message) ?? /^IP address (\S+) is already allocated in network/.exec(e.message);
+  return m ? m[1] : null;
+}
+
 export function errorMessage(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   if (e instanceof Error) return e.message;

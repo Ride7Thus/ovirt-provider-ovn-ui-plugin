@@ -12,7 +12,7 @@ export type PortColumnKey = 'status' | 'name' | 'owner' | 'network' | 'ip' | 'ma
 
 export function portColumns(ctx: PortContext, t: T, only?: PortColumnKey[]): Column<Port>[] {
   const all: Column<Port>[] = [
-    { key: 'status', title: '', render: (p) => <UpDown up={p.admin_state_up} />, sort: (p) => (p.admin_state_up ? 0 : 1) },
+    { key: 'status', title: '', render: (p) => <UpDown up={p.status === 'ACTIVE'} label={p.status} />, sort: (p) => (p.status === 'ACTIVE' ? 0 : 1) },
     {
       key: 'name',
       title: t('common.name'),

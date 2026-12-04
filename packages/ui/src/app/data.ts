@@ -102,6 +102,11 @@ export const FLOATING_IP = 'network:floatingip';
 export const LB_VIP = 'Octavia';
 export const LB_HM_PREFIX = 'ovn-lb-hm';
 
+/** Any spelling of "default" (case, _ - . and spaces ignored): reserved for the Default security group (provider 1.3.1). */
+export function isDefaultSgName(name: string): boolean {
+  return name.replace(/[\s_.-]/g, '').toLowerCase() === 'default';
+}
+
 /** The localnet port the provider creates on a physical network (no owner, MAC "unknown"). */
 export function isLocalnetPort(p: Port): boolean {
   return p.name === 'localnet_port' && !p.device_owner;
@@ -165,11 +170,11 @@ export function useRouter(id: string | undefined) {
 }
 
 /** Next free address of a subnet for the UI's pre-filled values (gateway IPs, static IPs). */
-export function freeIpIn(subnet: Subnet | undefined, ports: Port[] | undefined): string {
+export function freeIpIn(subnet: Subnet | undefined, ports: Port[] | undefined, taken: Iterable<string> = []): string {
   if (!subnet) return '';
   const c = parseCidr(subnet.cidr);
   if (!c) return '';
-  const used = (ports ?? []).flatMap((p) => p.fixed_ips.map((f) => f.ip_address ?? '')).concat(subnet.gateway_ip ? [subnet.gateway_ip] : []);
+  const used = (ports ?? []).flatMap((p) => p.fixed_ips.map((f) => f.ip_address ?? '')).concat(subnet.gateway_ip ? [subnet.gateway_ip] : [], [...taken]);
   return nextFreeIp(c, used) ?? '';
 }
 export function useSecurityGroup(id: string | undefined) {

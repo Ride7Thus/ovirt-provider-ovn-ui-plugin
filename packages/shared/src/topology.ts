@@ -167,13 +167,13 @@ export function buildTopology(input: TopologyInput): Topology {
         kind: 'port',
         label: p.name || p.id.slice(0, 8),
         sub: ip,
-        state: p.admin_state_up ? 'up' : 'down',
+        state: p.status === 'ACTIVE' ? 'up' : 'down',
         ref: p.id,
         search: [p.name, p.id, ip, p.mac_address].filter(Boolean).join(' '),
       });
     }
     portNode.set(p.id, id);
-    addEdge({ id: `nic:${p.id}`, kind: 'nic', source: nodeId.network(p.network_id), target: id, label: ip, state: p.admin_state_up ? 'up' : 'down' });
+    addEdge({ id: `nic:${p.id}`, kind: 'nic', source: nodeId.network(p.network_id), target: id, label: ip, state: p.status === 'ACTIVE' ? 'up' : 'down' });
   }
 
   const addrNode = new Map<string, string>();

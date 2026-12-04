@@ -58,11 +58,10 @@ export function RouterDetails() {
       ).data!,
     { invalidate: ROUTER_INVALIDATE, success: (i) => t('rt.ifRemoved', { ip: i.ip ?? '', name: r!.name }) },
   );
-  const clearGw = useApiMutation(
-    async () =>
-      (await api.network.PUT('/routers/{router_id}/remove_router_interface', { params: { path: { router_id: r!.id } }, body: { port_id: info!.gatewayPort!.id } })).data!,
-    { invalidate: ROUTER_INVALIDATE, success: () => t('rt.gatewayCleared', { name: r!.name }) },
-  );
+  const clearGw = useApiMutation(async () => await putRouter(api, r!.id, routerPut(r!, { external_gateway_info: null })), {
+    invalidate: ROUTER_INVALIDATE,
+    success: () => t('rt.gatewayCleared', { name: r!.name }),
+  });
   const saveRoutes = useSaveRoutes(r ?? ({ id: '', name: '', routes: [] } as unknown as Router));
 
   if (!r) {
@@ -116,7 +115,7 @@ export function RouterDetails() {
               {info.interfaces.map((i) => (
                 <Tr key={i.port.id}>
                   <Td>
-                    <UpDown up={i.port.admin_state_up} />
+                    <UpDown up={i.port.status === 'ACTIVE'} label={i.port.status} />
                   </Td>
                   <Td>
                     <Mono>{i.ip}</Mono>
