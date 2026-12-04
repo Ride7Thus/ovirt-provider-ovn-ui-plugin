@@ -1,5 +1,8 @@
 // New / Edit Network. The provider fields of a physical network are sent on
-// every update: left out, the provider removes the localnet port.
+// every update: left out, the provider removes the localnet port. The metadata
+// service (ovn_metadata_enabled) is always sent as shown, so the provider's
+// ovn-metadata-enabled-default does not apply to networks made here; it is not
+// available with a physical network (the provider answers 400).
 import { Checkbox, FormGroup, FormSection, FormSelect, FormSelectOption, NumberInput, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
 import type { Network, NetworkCreate, NetworkUpdate } from '@ovn-ui/shared';
@@ -13,6 +16,7 @@ interface State {
   name: string;
   mtu: string;
   portSecurity: boolean;
+  metadata: boolean;
   physical: boolean;
   type: 'flat' | 'vlan';
   physnet: string;
@@ -26,6 +30,7 @@ function fromNetwork(n?: Network): State {
     name: n?.name ?? '',
     mtu: n ? String(n.mtu) : '',
     portSecurity: n?.port_security_enabled ?? false,
+    metadata: n?.ovn_metadata_enabled ?? false,
     physical: !!n?.['provider:network_type'],
     type: n?.['provider:network_type'] ?? 'flat',
     physnet: n?.['provider:physical_network'] ?? '',
@@ -55,7 +60,7 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
 
   const save = useApiMutation(
     async () => {
-      const body: NetworkUpdate = { name: s.name.trim(), port_security_enabled: s.portSecurity };
+      const body: NetworkUpdate = { name: s.name.trim(), port_security_enabled: s.portSecurity, ovn_metadata_enabled: s.metadata && !s.physical };
       if (s.mtu) body.mtu = Number(s.mtu);
       if (s.physical) {
         body['provider:network_type'] = s.type;
@@ -94,6 +99,16 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
       </FormGroup>
       <FormGroup fieldId="net-ps">
         <Checkbox id="net-ps" label={t('net.portSecurity')} description={t('net.portSecurityHelp')} isChecked={s.portSecurity} onChange={(_e, v) => set('portSecurity', v)} />
+      </FormGroup>
+      <FormGroup fieldId="net-metadata">
+        <Checkbox
+          id="net-metadata"
+          label={t('net.metadata')}
+          description={t(s.physical ? 'net.metadataPhysical' : 'net.metadataHelp')}
+          isChecked={s.metadata && !s.physical}
+          isDisabled={s.physical}
+          onChange={(_e, v) => set('metadata', v)}
+        />
       </FormGroup>
       <FormGroup fieldId="net-physical">
         <Checkbox id="net-physical" label={t('net.physical')} isChecked={s.physical} onChange={(_e, v) => set('physical', v)} />

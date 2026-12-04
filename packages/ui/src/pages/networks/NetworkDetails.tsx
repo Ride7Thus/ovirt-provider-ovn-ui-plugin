@@ -47,6 +47,7 @@ export function NetworkDetails() {
         [t('net.vlanId'), n['provider:segmentation_id'] ?? <Muted>—</Muted>],
         [t('net.mtu'), n.mtu],
         [t('net.portSecurity'), <YesNo key="ps" value={n.port_security_enabled} />],
+        [t('net.metadata'), <YesNo key="md" value={n.ovn_metadata_enabled} />],
         [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>{t('net.noSubnet')}</Muted>],
       ]}
     />

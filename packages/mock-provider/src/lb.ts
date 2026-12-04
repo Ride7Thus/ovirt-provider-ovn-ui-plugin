@@ -497,11 +497,14 @@ export const lbHandlers: Record<string, Handler> = {
     return transact(s, () => {
       const id = s.uuid();
       if (!port) {
-        const used = [...s.ports.values()].flatMap((p) => p.fixed_ips.map((f) => f.ip_address ?? '')).concat(subnet!.gateway_ip ? [subnet!.gateway_ip] : []);
+        const meta = s.metadataIps.get(subnet!.network_id);
+        const used = [...s.ports.values()]
+          .flatMap((p) => p.fixed_ips.map((f) => f.ip_address ?? ''))
+          .concat(subnet!.gateway_ip ? [subnet!.gateway_ip] : [], meta ? [meta] : []);
         let ip = b.vip_address as string | undefined;
         if (ip) {
           if (!cidrContains(parseCidr(subnet!.cidr)!, ip)) throw new HttpError(400, `VIP address ${ip} is not in subnet ${subnet!.cidr}`);
-          if (used.includes(ip)) throw new HttpError(409, `VIP address ${ip} is already in use`);
+          if (used.includes(ip)) throw new HttpError(409, `IP address ${ip} is already allocated in network ${subnet!.network_id}`);
         } else {
           ip = nextFreeIp(parseCidr(subnet!.cidr)!, used) ?? undefined;
           if (!ip) throw new HttpError(409, `No free address in subnet ${subnet!.cidr}`);

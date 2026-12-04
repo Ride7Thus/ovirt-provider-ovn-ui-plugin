@@ -32,11 +32,24 @@ export const TITLES: Record<number, string> = {
  * Port as stored: the REST shape plus internal flags. Like the provider,
  * GET /ports lists every port it created (all have ovirt_nic_name): VM NICs,
  * router interfaces/gateways ("router_port"), floating IP holders
- * ("floatingip-<id>"), load balancer VIP and health check ports.
+ * ("fip-<id>"), load balancer VIP and health check ports. Router ports have
+ * the MAC "router" (their LSP addresses are "router").
  */
-export interface PortRec extends Port {
+export interface PortRec extends Omit<Port, 'status' | 'description'> {
+  description?: string;
   /** Created by the provider itself (not by the engine or a user). */
   internal?: boolean;
+  /** Logical_Switch_Port.up: bound by a chassis (the port of a running VM). */
+  up?: boolean;
+}
+
+/**
+ * REST status (provider 1.3.1): ACTIVE when the port is enabled and up in
+ * OVN, DOWN otherwise. ovn-northd sets router ports up itself.
+ */
+export function portStatus(p: PortRec): 'ACTIVE' | 'DOWN' {
+  const router = p.device_owner === 'network:router_interface' || p.device_owner === 'network:router_gateway';
+  return p.admin_state_up && (p.up || router) ? 'ACTIVE' : 'DOWN';
 }
 
 export interface EngineVmRec {
@@ -82,6 +95,8 @@ export class Session {
   /** load balancer id -> the whole model (listeners, pools, members, monitors) */
   loadbalancers = new Map<string, LbModel>();
   vms = new Map<string, EngineVmRec>();
+  /** network id -> IP of its metadata port (a localport, not listed by GET /ports) */
+  metadataIps = new Map<string, string>();
   faults: Fault[] = [];
   /** Gateway chassis configured ([NETWORK] ovn-gateway-chassis); without it FIPs cannot be associated. */
   gatewayChassis = true;

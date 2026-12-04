@@ -29,6 +29,24 @@ test.describe('Security groups', () => {
     await expect(page.getByTestId('list-security-groups').getByRole('row').filter({ hasText: 'web-sg' })).toContainText('Public web servers');
   });
 
+  test('"default" in any spelling is reserved; the Default group keeps its name on edit', async ({ page, openApp }) => {
+    await openApp('/security-groups');
+    await page.getByTestId('action-new').click();
+    const d = dialog(page, 'sg');
+    await d.locator('#sg-name').fill('De_Fault');
+    await expect(d).toContainText('"De_Fault" is reserved for the Default security group');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '02b-new-dialog-reserved-name');
+    await d.getByTestId('dialog-cancel').click();
+
+    await selectRow(page, 'security-groups', 'Default');
+    await page.getByTestId('action-edit').click();
+    await expect(d.locator('#sg-name')).toBeDisabled();
+    await d.locator('#sg-description').fill('Allows all egress');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-security-groups').getByRole('row').filter({ hasText: 'Default' })).toContainText('Allows all egress');
+  });
+
   test('remove: Default and groups in use are blocked', async ({ page, openApp }) => {
     await openApp('/security-groups');
     await selectRow(page, 'security-groups', 'Default');

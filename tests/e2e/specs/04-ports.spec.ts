@@ -52,6 +52,29 @@ test.describe('Ports', () => {
     await shot(page, S, '07-created');
   });
 
+  test('an address reserved by the provider (metadata port) is shown at the IP field', async ({ page, openApp }) => {
+    await openApp('/ports');
+    await page.getByTestId('action-new').click();
+    const d = dialog(page, 'port');
+    await d.locator('#port-network').selectOption({ label: 'app-tier' });
+    await d.locator('#port-ip-static').check();
+    await d.locator('#port-ip-value').fill('10.10.2.5');
+    await d.getByTestId('dialog-ok').click();
+    await expect(d).toContainText('10.10.2.5 is reserved by the provider');
+    await expect(d.getByTestId('dialog-error')).toHaveCount(0);
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '05b-new-dialog-ip-reserved');
+    await d.getByTestId('dialog-cancel').click();
+
+    await selectRow(page, 'ports', 'reserved-vip');
+    await page.getByTestId('action-edit').click();
+    await d.locator('#port-ip-value').fill('10.10.2.5');
+    await expect(d).toContainText('10.10.2.5 is reserved by the provider');
+    await d.locator('#port-ip-value').fill('10.10.2.200');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'reserved-vip' })).toContainText('10.10.2.200');
+  });
+
   test('edit: change the IP to automatic and disable', async ({ page, openApp }) => {
     await openApp('/ports');
     await selectRow(page, 'ports', 'reserved-vip');

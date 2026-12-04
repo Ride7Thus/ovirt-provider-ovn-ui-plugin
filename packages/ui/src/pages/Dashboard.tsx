@@ -109,7 +109,7 @@ export function Dashboard() {
   for (const r of rts) if (!r.admin_state_up) warnings.push({ severity: 'warning', text: t('dash.wRouterDisabled', { name: r.name }), to: `/routers/${r.id}` });
   for (const p of vmPorts) {
     const vm = vms.byId.get(p.device_id ?? '');
-    if (vm && vm.status === 'up' && !p.admin_state_up) warnings.push({ severity: 'warning', text: t('dash.wPortDown', { name: p.name, vm: vm.name }), to: `/ports/${p.id}` });
+    if (vm && vm.status === 'up' && p.status !== 'ACTIVE') warnings.push({ severity: 'warning', text: t('dash.wPortDown', { name: p.name, vm: vm.name }), to: `/ports/${p.id}` });
   }
   for (const n of nets) if (!subnetByNet.has(n.id)) warnings.push({ severity: 'info', text: t('dash.wNoSubnet', { name: n.name }), to: `/networks/${n.id}/subnet` });
   for (const r of rts) {
@@ -181,7 +181,7 @@ export function Dashboard() {
             parts={[
               { label: t('dash.vmPorts'), value: vmPorts.length },
               { label: t('dash.servicePorts'), value: ps.length - vmPorts.length },
-              { label: t('dash.down'), value: vmPorts.filter((p) => !p.admin_state_up).length },
+              { label: t('dash.down'), value: vmPorts.filter((p) => p.status !== 'ACTIVE').length },
             ]}
           />
           <Tile

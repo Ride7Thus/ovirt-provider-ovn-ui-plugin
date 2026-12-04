@@ -76,6 +76,23 @@ test.describe('Load balancers', () => {
     await expect(page.getByTestId('list-lb-members')).toContainText('ONLINE');
   });
 
+  test('wizard: a VIP reserved by the provider (metadata port) is reported and flagged at the field', async ({ page, openApp }) => {
+    await openApp('/load-balancers');
+    await page.getByTestId('action-new').click();
+    const w = page.getByTestId('lb-wizard');
+    await w.locator('#wiz-name').fill('meta-lb');
+    await selectByText(w.locator('#wiz-subnet'), 'app-subnet');
+    await w.locator('#wiz-vip-static').check();
+    await w.locator('#wiz-vip').fill('10.10.2.5');
+    for (let i = 0; i < 4; i++) await w.getByRole('button', { name: 'Next' }).click();
+    await w.getByRole('button', { name: 'Create' }).click();
+    await expect(w.getByTestId('dialog-error')).toContainText('IP address 10.10.2.5 is already allocated');
+    await w.getByRole('button', { name: 'Details', exact: true }).click();
+    await expect(w).toContainText('10.10.2.5 is reserved by the provider');
+    await expect(w.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await shot(page, S, '10c-wizard-vip-reserved');
+  });
+
   test('details: general, listeners, pools, members, monitors, status, stats', async ({ page, openApp }) => {
     await openApp('/load-balancers');
     await openLb(page, 'web-lb');

@@ -163,6 +163,12 @@ systemctl enable %{service}.service >/dev/null 2>&1 || :
 %{_unitdir}/%{service}.service
 
 %changelog
+* Fri Dec 04 2026 Ride7Thus <dred924@gmail.com> - 0.2.0-1
+- Needs ovirt-provider-ovn 1.3.1
+- OVN metadata service of networks (ovn_metadata_enabled)
+- Addresses reserved by the provider (metadata port) shown at the address field
+- Port state from status; admin_state_up shown as Enabled
+- Clearing a router gateway by PUT; the Default group keeps its name on edit
 * Wed Dec 02 2026 Ride7Thus <dred924@gmail.com> - 0.1.1-1
 - VM names for ports of the engine (device_id = vNIC id)
 - Column resizing in WebKit browsers; column separators always visible

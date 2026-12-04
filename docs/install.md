@@ -2,7 +2,9 @@
 
 Requirements: oVirt Engine 4.5 on EL9 (CentOS Stream 9, AlmaLinux, Rocky),
 podman 4.4 or newer **or** docker (20.10 or newer), ovirt-provider-ovn
-configured (by `engine-setup`).
+1.3.1 or newer configured (by `engine-setup`). The UI reads the port `status`
+and the network `ovn_metadata_enabled` of 1.3.x; with an older provider ports
+show as down and responses fall outside the contracts.
 
 ## Packages
 

@@ -1395,7 +1395,16 @@ export interface components {
                 }[];
             }[];
         };
+        /** @description Octavia's error fields, which the Octavia clients show, and the error object of the other APIs of the provider, with the same text. */
         Error: {
+            /**
+             * @description Server for 5xx, Client otherwise.
+             * @enum {string}
+             */
+            faultcode: "Client" | "Server";
+            /** @description What went wrong. */
+            faultstring: string;
+            debuginfo: null;
             error: {
                 /** @description What went wrong. */
                 message: string;

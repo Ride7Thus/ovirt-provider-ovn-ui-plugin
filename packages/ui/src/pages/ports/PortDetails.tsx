@@ -66,7 +66,8 @@ export function PortDetails() {
                           items={[
                             [t('common.name'), p.name || <Muted>—</Muted>],
                             [t('common.id'), <Mono key="id">{p.id}</Mono>],
-                            [t('port.state'), <span key="st"><UpDown up={p.admin_state_up} /> {p.admin_state_up ? t('common.up') : t('common.down')}</span>],
+                            [t('port.state'), <span key="st"><UpDown up={p.status === 'ACTIVE'} label={p.status} /> {p.status}</span>],
+                            [t('port.adminState'), <YesNo key="en" value={p.admin_state_up} />],
                             [t('port.network'), net ? <NameLink to={`/networks/${net.id}`}>{net.name}</NameLink> : p.network_id],
                             [t('port.ip'), fixed?.ip_address ? <Mono key="ip">{fixed.ip_address}</Mono> : <Muted>—</Muted>],
                             [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>—</Muted>],

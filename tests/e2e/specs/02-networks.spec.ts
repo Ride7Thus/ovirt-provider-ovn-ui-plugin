@@ -78,6 +78,25 @@ test.describe('Networks', () => {
     await expect(page.getByTestId('list-networks').getByRole('row').filter({ hasText: 'external-flat' })).toContainText('1600');
   });
 
+  test('metadata service: shown in the details, off with a physical network', async ({ page, openApp }) => {
+    await openApp('/networks');
+    await page.getByTestId('link-app-tier').click();
+    await expect(page.getByTestId('fields')).toContainText(/Metadata service\s*Yes/);
+    await page.getByTestId('action-edit').click();
+    const d = dialog(page, 'network');
+    await expect(d.locator('#net-metadata')).toBeChecked();
+    await shot(page, S, '09b-edit-metadata');
+    await d.locator('#net-physical').check();
+    await expect(d.locator('#net-metadata')).toBeDisabled();
+    await expect(d.locator('#net-metadata')).not.toBeChecked();
+    await expect(d).toContainText('Not available on a physical network.');
+    await shot(page, S, '09c-edit-metadata-physical');
+    await d.locator('#net-physical').uncheck();
+    await d.locator('#net-metadata').uncheck();
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('fields')).toContainText(/Metadata service\s*No/);
+  });
+
   test('remove: blocked by ports, then allowed', async ({ page, openApp }) => {
     await openApp('/networks');
     await selectRow(page, 'networks', 'web-tier');
