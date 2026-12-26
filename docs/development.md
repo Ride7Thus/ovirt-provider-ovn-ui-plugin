@@ -79,6 +79,14 @@ provider seeded from a scenario (`default`, `empty`, `no-lb`,
 | `packaging/ovirt-provider-ovn-ui-plugin.spec` | noarch RPMs `-podman` (quadlet unit) and `-docker` (docker unit): UI plugin, Apache config, prepare unit/script, `ui.env` |
 | `packaging/ovirt-provider-ovn-ui-image.spec` | arch RPM with the image tarball (offline hosts) |
 | `packaging/build-rpm.sh` | `make rpm`: rpmbuild in `quay.io/centos/centos:stream9` |
+| `.github/workflows/image.yml` | publishes the image to `ghcr.io/ride7thus/ovirt-provider-ovn-ui` (amd64, arm64) |
+
+The image workflow runs on a push of the tag `v<version>` (tags
+`<version>`, `<major>.<minor>`, `latest`; the tag must match the version
+in `package.json`) and on a push to `main` (tags `main`, `sha-<commit>`).
+For a release made before the workflow existed, run it by hand: Actions ->
+image -> Run workflow, tag `v<version>`
+(`gh workflow run image.yml -f tag=v0.2.0`).
 
 Installation and operation: [install.md](install.md).
 

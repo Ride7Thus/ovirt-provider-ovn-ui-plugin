@@ -77,12 +77,23 @@ of these ways:
 ```sh
 # the -image RPM (podman load / docker load)
 dnf install ./ovirt-provider-ovn-ui-image-<version>-1.el9.x86_64.rpm
+# pulled from GitHub Container Registry and tagged with the local name
+podman pull ghcr.io/ride7thus/ovirt-provider-ovn-ui:<version>
+podman tag ghcr.io/ride7thus/ovirt-provider-ovn-ui:<version> ovirt-provider-ovn-ui:<version>
+# (docker: the same with docker pull / docker tag)
 # built on the host from the sources (tags :<version> and :latest)
 make image ENGINE=podman            # or ENGINE=docker
-# pulled from your registry and tagged with the local name
-podman pull <registry>/ovirt-provider-ovn-ui:<version>
-podman tag <registry>/ovirt-provider-ovn-ui:<version> ovirt-provider-ovn-ui:<version>
 ```
+
+Images in `ghcr.io/ride7thus/ovirt-provider-ovn-ui` (linux/amd64 and
+linux/arm64):
+
+| Tag | Image |
+|---|---|
+| `<version>`, for example `0.2.0` | the release `v<version>` |
+| `<major>.<minor>`, for example `0.2` | the latest release of that line |
+| `latest` | the latest release |
+| `main`, `sha-<commit>` | the current `main`, not a release |
 
 ## Updating the UI
 

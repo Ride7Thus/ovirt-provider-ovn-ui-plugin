@@ -2,7 +2,9 @@
 # Runs on the engine host as the unit ovirt-provider-ovn-ui (podman or docker).
 
 # ---- build
-FROM docker.io/library/node:22-bookworm AS build
+# on the platform of the builder: the output is JavaScript only, so a
+# cross-build (--platform linux/arm64) does not run npm and vite under emulation
+FROM --platform=$BUILDPLATFORM docker.io/library/node:22-bookworm AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 COPY packages/shared/package.json packages/shared/
