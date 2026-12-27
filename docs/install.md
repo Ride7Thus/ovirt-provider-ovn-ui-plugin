@@ -5,9 +5,9 @@ podman 4.4 or newer **or** docker (20.10 or newer), ovirt-provider-ovn
 1.3.1 or newer configured (by `engine-setup`). The UI reads the port `status`
 and the network `ovn_metadata_enabled` of 1.3.x; with an older provider ports
 show as down and responses fall outside the contracts. Several fixed IPs on a
-port and choosing the address of a floating IP (`fixed_ip_address`) need a
-provider release after 1.4.0; 1.4.0 and older refuse a port with more than one
-address (400), the rest of the UI works with them.
+port and choosing the address of a floating IP (`fixed_ip_address`) need
+1.5.0; 1.3.1 and 1.4.0 refuse a port with more than one address (400), the
+rest of the UI works with them.
 
 ## Packages
 
