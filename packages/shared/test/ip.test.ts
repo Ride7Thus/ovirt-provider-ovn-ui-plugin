@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { allocationPool, cidrContains, compareIp, formatIp, isValidMac, nextFreeIp, parseCidr, parseIp, usableAddresses } from '../src/ip';
+import { allocationPool, cidrContains, compareIp, formatIp, ipKey, isValidMac, nextFreeIp, parseCidr, parseIp, portIps, portIpv4s, usableAddresses } from '../src/ip';
 
 describe('ip helpers', () => {
+  it('lists the addresses of a port in order', () => {
+    const p = { fixed_ips: [{ ip_address: '10.0.0.5' }, { ip_address: null }, { ip_address: 'fd00::7' }, { ip_address: '10.0.0.2' }] };
+    expect(portIps(p)).toEqual(['10.0.0.5', 'fd00::7', '10.0.0.2']);
+    expect(portIpv4s(p)).toEqual(['10.0.0.5', '10.0.0.2']);
+    expect(portIps({ fixed_ips: [] })).toEqual([]);
+    expect(ipKey(' fd00:0::7 ')).toBe('fd00::7');
+    expect(ipKey('not an ip ')).toBe('not an ip');
+  });
   it('parses and formats IPv4 and IPv6', () => {
     expect(formatIp(parseIp('10.0.0.1')!)).toBe('10.0.0.1');
     expect(formatIp(parseIp('fd00:0:0:0:0:0:0:1')!)).toBe('fd00::1');

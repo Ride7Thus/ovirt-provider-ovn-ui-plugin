@@ -1,4 +1,5 @@
 import { dialog, expect, selectByText, selectRow, shot, test } from '../helpers/fixtures';
+import { multiIpPort, newSession } from '../helpers/mock';
 
 const S = '07-floating-ips';
 
@@ -91,6 +92,40 @@ test.describe('Floating IPs', () => {
     await expect(page.getByTestId('fields')).toContainText('DB replication endpoint');
     await expect(page.getByTestId('fields')).toContainText('core-router');
     await shot(page, S, '10-details');
+  });
+
+  test('a port with several IPv4 addresses: the address is chosen, one floating IP each', async ({ page, openApp }) => {
+    const token = await newSession();
+    await multiIpPort(token, 'web-tier', 'multi', ['10.10.1.200', '10.10.1.201']);
+    await openApp('/floating-ips', { token });
+    await selectRow(page, 'floating-ips', '203.0.113.99');
+    await page.getByTestId('action-associate').click();
+    const d = dialog(page, 'fip-associate');
+    await expect(d.locator('#fip-fixed-ip')).toHaveCount(0);
+    await selectByText(d.locator('#fip-port'), 'multi');
+    await expect(d.locator('#fip-port option', { hasText: 'multi' })).toContainText('10.10.1.200, 10.10.1.201');
+    await expect(d.locator('#fip-fixed-ip')).toHaveValue('10.10.1.200');
+    await d.locator('#fip-fixed-ip').selectOption('10.10.1.201');
+    await shot(page, S, '12-associate-choose-address');
+    await d.getByTestId('dialog-ok').click();
+    const row = page.getByTestId('list-floating-ips').getByRole('row').filter({ hasText: '203.0.113.99' });
+    await expect(row).toContainText('multi');
+    await expect(row).toContainText('10.10.1.201');
+
+    await page.getByTestId('action-allocate').click();
+    const a = dialog(page, 'fip-allocate');
+    await a.locator('#fip-associate').check();
+    await selectByText(a.locator('#fip-port'), 'multi');
+    await expect(a.locator('#fip-fixed-ip option[value="10.10.1.201"]')).toBeDisabled();
+    await expect(a.locator('#fip-fixed-ip option[value="10.10.1.201"]')).toHaveText('10.10.1.201 — has 203.0.113.99');
+    await expect(a.locator('#fip-fixed-ip')).toHaveValue('10.10.1.200');
+    await shot(page, S, '13-allocate-second-address');
+    await a.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-floating-ips').getByRole('row').filter({ hasText: '10.10.1.200' })).toContainText('multi');
+
+    await page.getByTestId('action-allocate').click();
+    await a.locator('#fip-associate').check();
+    await expect(a.locator('#fip-port option', { hasText: 'multi' })).toHaveCount(0);
   });
 
   test('provider refuses without a gateway chassis', async ({ page, openApp }) => {

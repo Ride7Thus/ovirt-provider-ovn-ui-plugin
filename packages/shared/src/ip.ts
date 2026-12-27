@@ -191,6 +191,25 @@ export function compareIp(a: string, b: string): number {
   return pa.value < pb.value ? -1 : pa.value > pb.value ? 1 : 0;
 }
 
+/** An address in canonical form, so that 10.0.0.01-like spellings and IPv6 compress compare equal. */
+export function ipKey(s: string): string {
+  const p = parseIp(s.trim());
+  return p ? formatIp(p) : s.trim();
+}
+
+/**
+ * The addresses of a port in the order of fixed_ips: one or several, all from
+ * the network's subnet. The first one is the one the VM gets by DHCP.
+ */
+export function portIps(p: { fixed_ips: { ip_address?: string | null }[] }): string[] {
+  return p.fixed_ips.map((f) => f.ip_address ?? '').filter(Boolean);
+}
+
+/** The IPv4 addresses of a port: those a floating IP can be associated with. */
+export function portIpv4s(p: { fixed_ips: { ip_address?: string | null }[] }): string[] {
+  return portIps(p).filter((ip) => parseIp(ip)?.version === 4);
+}
+
 export function isValidMac(s: string | null | undefined): boolean {
   return !!s && /^([0-9a-fA-F]{2}[:-]){5}[0-9a-fA-F]{2}$/.test(s.trim());
 }

@@ -1,5 +1,5 @@
 import type { Port } from '@ovn-ui/shared';
-import { compareIp } from '@ovn-ui/shared';
+import { compareIp, portIps, portIpv4s } from '@ovn-ui/shared';
 import { Link } from 'react-router-dom';
 import { isServicePort } from '../../app/data';
 import { portOwner } from '../../app/describe';
@@ -50,18 +50,36 @@ export function portColumns(ctx: PortContext, t: T, only?: PortColumnKey[]): Col
     {
       key: 'ip',
       title: t('port.ip'),
-      render: (p) => (p.fixed_ips[0]?.ip_address ? <Mono>{p.fixed_ips[0].ip_address}</Mono> : <Muted>—</Muted>),
-      sort: (p) => p.fixed_ips[0]?.ip_address ?? '',
+      render: (p) => {
+        const ips = portIps(p);
+        if (!ips.length) return <Muted>—</Muted>;
+        return (
+          <span data-testid={`port-ips-${p.id}`}>
+            {ips.map((ip) => (
+              <div key={ip}>
+                <Mono>{ip}</Mono>
+              </div>
+            ))}
+          </span>
+        );
+      },
+      sort: (p) => portIps(p)[0] ?? '',
     },
     { key: 'mac', title: t('port.mac'), render: (p) => (p.mac_address ? <Mono>{p.mac_address}</Mono> : <Muted>—</Muted>), sort: (p) => p.mac_address },
     {
       key: 'fip',
       title: t('port.floatingIp'),
       render: (p) => {
-        const f = ctx.fipByPort.get(p.id);
-        return f ? <Tag color="cyan">{f.floating_ip_address}</Tag> : <Muted>—</Muted>;
+        const fips = ctx.fipsByPort.get(p.id) ?? [];
+        if (!fips.length) return <Muted>—</Muted>;
+        const several = portIpv4s(p).length > 1;
+        return fips.map((f) => (
+          <div key={f.id} title={several ? `${f.floating_ip_address} → ${f.fixed_ip_address}` : undefined}>
+            <Tag color="cyan">{f.floating_ip_address}</Tag>
+          </div>
+        ));
       },
-      sort: (p) => ctx.fipByPort.get(p.id)?.floating_ip_address,
+      sort: (p) => ctx.fipsByPort.get(p.id)?.[0]?.floating_ip_address,
     },
     {
       key: 'sg',
@@ -80,13 +98,12 @@ export function portColumns(ctx: PortContext, t: T, only?: PortColumnKey[]): Col
 
 export function portSearchText(p: Port, ctx: PortContext, t: T): string {
   const o = portOwner(p, ctx.owner, t);
-  return [p.name, p.id, p.mac_address, p.fixed_ips[0]?.ip_address, o.label, ctx.networks.get(p.network_id)?.name, ctx.fipByPort.get(p.id)?.floating_ip_address, p['binding:host_id']]
-    .filter(Boolean)
-    .join(' ');
+  const fips = (ctx.fipsByPort.get(p.id) ?? []).map((f) => f.floating_ip_address);
+  return [p.name, p.id, p.mac_address, ...portIps(p), o.label, ctx.networks.get(p.network_id)?.name, ...fips, p['binding:host_id']].filter(Boolean).join(' ');
 }
 
 export function sortByIp(a: Port, b: Port) {
-  return compareIp(a.fixed_ips[0]?.ip_address ?? '', b.fixed_ips[0]?.ip_address ?? '');
+  return compareIp(portIps(a)[0] ?? '', portIps(b)[0] ?? '');
 }
 
 export { isServicePort };

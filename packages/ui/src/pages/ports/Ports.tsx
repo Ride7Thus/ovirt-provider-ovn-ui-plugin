@@ -1,7 +1,7 @@
 import { Button, Checkbox, PageSection, ToolbarItem, Tooltip } from '@patternfly/react-core';
 import { useState } from 'react';
 import { Route, Routes, useNavigate } from 'react-router-dom';
-import type { Port } from '@ovn-ui/shared';
+import { portIps, type Port } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
 import { isServicePort, keys, useApiMutation, usePorts } from '../../app/data';
 import { portOwner } from '../../app/describe';
@@ -27,7 +27,8 @@ export function RemovePortDialog({ port, onClose, onDone }: { port: Port; onClos
   const { t } = useT();
   const api = useApi();
   const ctx = usePortContext();
-  const fip = ctx.fipByPort.get(port.id);
+  const fips = ctx.fipsByPort.get(port.id) ?? [];
+  const ips = portIps(port);
   const remove = useApiMutation(
     async (p: Port) => {
       await api.network.DELETE('/ports/{port_id}', { params: { path: { port_id: p.id } } });
@@ -43,9 +44,9 @@ export function RemovePortDialog({ port, onClose, onDone }: { port: Port; onClos
       isOpen
       onClose={onClose}
       onConfirm={() => remove.mutateAsync(port)}
-      items={[`${port.name || port.id} ${port.fixed_ips[0]?.ip_address ? `(${port.fixed_ips[0].ip_address})` : ''}`.trim()]}
+      items={[`${port.name || port.id} ${ips.length ? `(${ips.join(', ')})` : ''}`.trim()]}
       blocked={service ? t('port.servicePort', { owner: portOwner(port, ctx.owner, t).label }) : undefined}
-      warning={fip ? t('port.fipDisassociated', { ip: fip.floating_ip_address }) : undefined}
+      warning={fips.length ? t(fips.length > 1 ? 'port.fipsDisassociated' : 'port.fipDisassociated', { ip: fips.map((f) => f.floating_ip_address).join(', ') }) : undefined}
     />
   );
 }

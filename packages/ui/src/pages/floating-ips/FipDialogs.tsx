@@ -1,8 +1,10 @@
 // Floating IP dialogs: allocate, associate/disassociate, edit the description.
-// Editing leaves port_id out, so the association stays as it is.
+// Editing leaves port_id out, so the association stays as it is. A port with
+// several IPv4 addresses needs the address chosen (fixed_ip_address, as in
+// Neutron); each address takes one floating IP.
 import { Alert, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
-import { cidrContains, parseCidr, type FloatingIp } from '@ovn-ui/shared';
+import { cidrContains, parseCidr, type FloatingIp, type FloatingIpCreate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
 import { freeIpIn, keys, useApiMutation } from '../../app/data';
 import { FormModal } from '../../components/Dialogs';
@@ -31,6 +33,46 @@ function PortSelect({ networkId, current, value, onChange }: { networkId: string
   );
 }
 
+/**
+ * The address of the port a floating IP goes on: offered only for a port with
+ * several IPv4 addresses; those with another floating IP cannot be chosen.
+ */
+function FixedIpSelect({ portId, current, value, onChange }: { portId: string; current?: FloatingIp; value: string; onChange: (v: string) => void }) {
+  const { t } = useT();
+  const c = useFipCandidates();
+  const port = (c.routerInfo.ports.data ?? []).find((p) => p.id === portId);
+  const addresses = port ? c.addresses(port, current) : [];
+  if (addresses.length < 2) return null;
+  return (
+    <FormGroup label={t('fip.fixedIp')} fieldId="fip-fixed-ip" isRequired>
+      <FormSelect id="fip-fixed-ip" value={value} onChange={(_e, v) => onChange(v)}>
+        {addresses.map((a) => (
+          <FormSelectOption key={a.ip} value={a.ip} isDisabled={!!a.fip} label={a.fip ? t('fip.fixedIpTaken', { ip: a.ip, fip: a.fip.floating_ip_address }) : a.ip} />
+        ))}
+      </FormSelect>
+      {fieldHelp(t('fip.fixedIpHelp'))}
+    </FormGroup>
+  );
+}
+
+/** Port and address state of a dialog: picking a port with several IPv4 addresses preselects its first free one. */
+function useTarget(initialPort: string, current?: FloatingIp) {
+  const c = useFipCandidates();
+  const [portId, setPortId] = useState(initialPort);
+  const [fixedIp, setFixedIp] = useState(current?.fixed_ip_address ?? '');
+  const port = (c.routerInfo.ports.data ?? []).find((p) => p.id === portId);
+  const addresses = port ? c.addresses(port, current) : [];
+  const several = addresses.length > 1;
+  const pick = (id: string) => {
+    setPortId(id);
+    const p = (c.routerInfo.ports.data ?? []).find((x) => x.id === id);
+    const free = p ? c.addresses(p, current).filter((a) => !a.fip) : [];
+    setFixedIp(id === current?.port_id && current.fixed_ip_address ? current.fixed_ip_address : (free[0]?.ip ?? ''));
+  };
+  const fixedIpOk = !several || addresses.some((a) => a.ip === fixedIp && !a.fip);
+  return { portId, pick, fixedIp, setFixedIp, several, fixedIpOk, body: () => (several ? { port_id: portId, fixed_ip_address: fixedIp } : { port_id: portId }) };
+}
+
 export function AllocateDialog({ onClose }: { onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
@@ -40,20 +82,21 @@ export function AllocateDialog({ onClose }: { onClose: () => void }) {
   const [ip, setIp] = useState('');
   const [description, setDescription] = useState('');
   const [associate, setAssociate] = useState(false);
-  const [portId, setPortId] = useState('');
+  const target = useTarget('');
+  const portId = target.portId;
   const subnet = c.networks.find((x) => x.network.id === networkId)?.subnet;
   const used = new Set((c.routerInfo.ports.data ?? []).flatMap((p) => p.fixed_ips.map((f) => f.ip_address)).concat(subnet?.gateway_ip ? [subnet.gateway_ip] : []));
   const errors = {
     ip: mode === 'static' ? (!subnet || !cidrContains(parseCidr(subnet.cidr)!, ip) ? t('fip.errIp', { cidr: subnet?.cidr ?? '' }) : used.has(ip.trim()) ? t('fip.errIpUsed', { ip: ip.trim() }) : undefined) : undefined,
     description: description.length > 64 ? t('fip.errDescription') : undefined,
-    port: associate && !portId ? 'required' : undefined,
+    port: associate && (!portId || !target.fixedIpOk) ? 'required' : undefined,
   };
   const save = useApiMutation(
     async () => {
-      const body: { floating_network_id: string; floating_ip_address?: string; description?: string; port_id?: string } = { floating_network_id: networkId };
+      const body: FloatingIpCreate = { floating_network_id: networkId };
       if (mode === 'static') body.floating_ip_address = ip.trim();
       if (description.trim()) body.description = description.trim();
-      if (associate && portId) body.port_id = portId;
+      if (associate && portId) Object.assign(body, target.body());
       return (await api.network.POST('/floatingips', { body: { floatingip: body } })).data!.floatingip;
     },
     { invalidate: FIP_INVALIDATE, success: (_a, f) => t('fip.allocated', { ip: f.floating_ip_address }) },
@@ -62,7 +105,7 @@ export function AllocateDialog({ onClose }: { onClose: () => void }) {
     <FormModal id="fip-allocate" title={t('fip.allocTitle')} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} canSubmit={!!networkId && !Object.values(errors).some(Boolean)}>
       <FormGroup label={t('fip.network')} fieldId="fip-network" isRequired>
         {c.networks.length ? (
-          <FormSelect id="fip-network" value={networkId} onChange={(_e, v) => { setNetworkId(v); setPortId(''); }}>
+          <FormSelect id="fip-network" value={networkId} onChange={(_e, v) => { setNetworkId(v); target.pick(''); }}>
             {c.networks.map((x) => (
               <FormSelectOption key={x.network.id} value={x.network.id} label={`${x.network.name} (${x.subnet!.cidr})${c.gatewayNets.has(x.network.id) ? ` · ${t('fip.external')}` : ''}`} />
             ))}
@@ -89,9 +132,12 @@ export function AllocateDialog({ onClose }: { onClose: () => void }) {
         <Checkbox id="fip-associate" label={t('fip.associateNow')} isChecked={associate} onChange={(_e, v) => setAssociate(v)} />
       </FormGroup>
       {associate && (
-        <FormGroup label={t('fip.port')} fieldId="fip-port" isRequired>
-          <PortSelect networkId={networkId} value={portId} onChange={setPortId} />
-        </FormGroup>
+        <>
+          <FormGroup label={t('fip.port')} fieldId="fip-port" isRequired>
+            <PortSelect networkId={networkId} value={portId} onChange={target.pick} />
+          </FormGroup>
+          <FixedIpSelect portId={portId} value={target.fixedIp} onChange={target.setFixedIp} />
+        </>
       )}
     </FormModal>
   );
@@ -101,17 +147,20 @@ export function AssociateDialog({ fip, onClose }: { fip: FloatingIp; onClose: ()
   const { t } = useT();
   const api = useApi();
   const c = useFipCandidates();
-  const [portId, setPortId] = useState(fip.port_id ?? '');
+  const target = useTarget(fip.port_id ?? '', fip);
+  const portId = target.portId;
   const save = useApiMutation(
     async () =>
-      (await api.network.PUT('/floatingips/{floatingip_id}', { params: { path: { floatingip_id: fip.id } }, body: { floatingip: { port_id: portId } } })).data!.floatingip,
+      (await api.network.PUT('/floatingips/{floatingip_id}', { params: { path: { floatingip_id: fip.id } }, body: { floatingip: target.body() } })).data!.floatingip,
     { invalidate: FIP_INVALIDATE, success: (_a, f) => t('fip.associated', { ip: f.floating_ip_address, target: c.target(f) }) },
   );
+  const changed = portId !== fip.port_id || (target.several && target.fixedIp !== fip.fixed_ip_address);
   return (
-    <FormModal id="fip-associate" title={`${t('fip.associateTitle')} ${fip.floating_ip_address}`} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} canSubmit={!!portId && portId !== fip.port_id}>
+    <FormModal id="fip-associate" title={`${t('fip.associateTitle')} ${fip.floating_ip_address}`} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} canSubmit={!!portId && changed && target.fixedIpOk}>
       <FormGroup label={t('fip.port')} fieldId="fip-port" isRequired>
-        <PortSelect networkId={fip.floating_network_id} current={fip} value={portId} onChange={setPortId} />
+        <PortSelect networkId={fip.floating_network_id} current={fip} value={portId} onChange={target.pick} />
       </FormGroup>
+      <FixedIpSelect portId={portId} current={fip} value={target.fixedIp} onChange={target.setFixedIp} />
     </FormModal>
   );
 }

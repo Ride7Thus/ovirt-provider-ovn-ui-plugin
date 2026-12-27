@@ -3,6 +3,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildMock } from '../../mock-provider/src/server';
 import { buildTopology, networkSubgraph, nodeId, pathToOutside, routerSubgraph, type Topology } from '../src/topology';
+import type { Network, Port } from '../src/types';
 
 let topo: Topology;
 beforeAll(async () => {
@@ -86,5 +87,26 @@ describe('buildTopology', () => {
     expect(n.has(node('db-01').id)).toBe(false);
     const fips = topo.edges.filter((e) => e.kind === 'fip-target' && e.target === node('web-01').id).map((e) => e.source);
     for (const f of fips) expect(n.has(f)).toBe(true);
+  });
+});
+
+describe('a port with several fixed IPs', () => {
+  it('labels its link with the first address and the count, and is found by any address', () => {
+    const net = { id: 'n1', name: 'net', admin_state_up: true, status: 'ACTIVE', tenant_id: 't', mtu: 1442, port_security_enabled: false } as unknown as Network;
+    const port = {
+      id: 'p1',
+      name: 'multi',
+      network_id: 'n1',
+      status: 'ACTIVE',
+      fixed_ips: [
+        { ip_address: '10.0.0.10', subnet_id: 's1' },
+        { ip_address: '10.0.0.11', subnet_id: 's1' },
+        { ip_address: '10.0.0.12', subnet_id: 's1' },
+      ],
+    } as unknown as Port;
+    const t = buildTopology({ networks: [net], subnets: [], ports: [port], routers: [], floatingips: [] });
+    const n = t.nodes.find((x) => x.label === 'multi')!;
+    expect(t.edges.find((e) => e.kind === 'nic' && e.target === n.id)?.label).toBe('10.0.0.10 +2');
+    expect(n.search).toContain('10.0.0.12');
   });
 });

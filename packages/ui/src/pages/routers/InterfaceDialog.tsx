@@ -27,6 +27,7 @@ export function InterfaceDialog({ router, onClose }: { router: Router; onClose: 
     });
   const ports = (ctx.ports.data ?? []).filter((p) => {
     const f = p.fixed_ips[0];
+    if (p.fixed_ips.length > 1) return false;
     return !isServicePort(p) && f?.ip_address && f.subnet_id && !ctx.subnetRouter.has(f.subnet_id) && f.subnet_id !== gwSubnet;
   });
   const firstFree = subnets.find((x) => !x.reason)?.s.id ?? '';

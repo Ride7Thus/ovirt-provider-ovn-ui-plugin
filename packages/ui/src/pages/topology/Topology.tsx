@@ -23,7 +23,7 @@ import {
 import { DownloadIcon, ExpandIcon, EyeSlashIcon, RedoIcon, SearchMinusIcon, SearchPlusIcon } from '@patternfly/react-icons';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { nodeId, routerSubgraph, type TopoNode, type Topology as Topo } from '@ovn-ui/shared';
+import { nodeId, portIps, routerSubgraph, type TopoNode, type Topology as Topo } from '@ovn-ui/shared';
 import { Mono, Muted, Tag, UpDown, VmName } from '../../components/Bits';
 import { Fields } from '../../components/Details';
 import { PageHeader } from '../../components/PageHeader';
@@ -119,7 +119,7 @@ function NodeDetails({ node, r, topo }: { node: TopoNode; r: Resources; topo: To
             t('net.ports'),
             ports.map((p) => (
               <div key={p.id}>
-                {link(`/ports/${p.id}`, p.name || p.id.slice(0, 8))} <Mono>{p.fixed_ips[0]?.ip_address ?? ''}</Mono> <Muted>{r.networks?.find((n) => n.id === p.network_id)?.name}</Muted>
+                {link(`/ports/${p.id}`, p.name || p.id.slice(0, 8))} <Mono>{portIps(p).join(', ')}</Mono> <Muted>{r.networks?.find((n) => n.id === p.network_id)?.name}</Muted>
               </div>
             )),
           ],
