@@ -2,6 +2,7 @@ import { Alert, Button, Stack, StackItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { portIps, portIpv4s } from '@ovn-ui/shared';
 import { isServicePort, usePort } from '../../app/data';
 import { portOwner } from '../../app/describe';
 import { Mono, Muted, NameLink, Tag, UpDown, VmName, YesNo } from '../../components/Bits';
@@ -25,7 +26,9 @@ export function PortDetails() {
   const net = p ? ctx.networks.get(p.network_id) : undefined;
   const fixed = p?.fixed_ips[0];
   const subnet = fixed?.subnet_id ? ctx.subnets.get(fixed.subnet_id) : undefined;
-  const fip = p ? ctx.fipByPort.get(p.id) : undefined;
+  const ips = p ? portIps(p) : [];
+  const fips = p ? (ctx.fipsByPort.get(p.id) ?? []) : [];
+  const severalV4 = p ? portIpv4s(p).length > 1 : false;
 
   return (
     <>
@@ -69,10 +72,38 @@ export function PortDetails() {
                             [t('port.state'), <span key="st"><UpDown up={p.status === 'ACTIVE'} label={p.status} /> {p.status}</span>],
                             [t('port.adminState'), <YesNo key="en" value={p.admin_state_up} />],
                             [t('port.network'), net ? <NameLink to={`/networks/${net.id}`}>{net.name}</NameLink> : p.network_id],
-                            [t('port.ip'), fixed?.ip_address ? <Mono key="ip">{fixed.ip_address}</Mono> : <Muted>—</Muted>],
+                            [
+                              t(ips.length > 1 ? 'port.ips' : 'port.ip'),
+                              ips.length ? (
+                                <span key="ip" data-testid="port-ips">
+                                  {ips.map((ip, i) => (
+                                    <div key={ip}>
+                                      <Mono>{ip}</Mono>
+                                      {i === 0 && ips.length > 1 ? <Muted> {t('port.ipDhcp')}</Muted> : null}
+                                    </div>
+                                  ))}
+                                </span>
+                              ) : (
+                                <Muted>—</Muted>
+                              ),
+                            ],
                             [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>—</Muted>],
                             [t('port.mac'), p.mac_address ? <Mono key="mac">{p.mac_address}</Mono> : <Muted>—</Muted>],
-                            [t('port.floatingIp'), fip ? <Tag key="fip" color="cyan">{fip.floating_ip_address}</Tag> : <Muted>—</Muted>],
+                            [
+                              t('port.floatingIp'),
+                              fips.length ? (
+                                <span key="fip" data-testid="port-fips">
+                                  {fips.map((f) => (
+                                    <div key={f.id}>
+                                      <Tag color="cyan">{f.floating_ip_address}</Tag>
+                                      {severalV4 && f.fixed_ip_address ? <Muted> → {f.fixed_ip_address}</Muted> : null}
+                                    </div>
+                                  ))}
+                                </span>
+                              ) : (
+                                <Muted>—</Muted>
+                              ),
+                            ],
                             [
                               t('port.owner'),
                               owner?.kind === 'vm' ? (

@@ -10,6 +10,7 @@
 // port's device_id is the VM id or, for ports of the engine, a vNIC id); ports without VM get their own. LB members are linked to the VM/port
 // that has their address. A floating IP is a node between its target and its
 // external network.
+import { portIps } from './ip';
 import type { EngineVm, FloatingIp, LoadBalancer, Network, Port, Router, Subnet } from './types';
 
 export type NodeKind = 'external' | 'router' | 'switch' | 'vm' | 'port' | 'lb' | 'fip';
@@ -142,13 +143,15 @@ export function buildTopology(input: TopologyInput): Topology {
   for (const p of input.ports) {
     if (isService(p)) continue;
     const vm = p.device_id ? vms.get(p.device_id) : undefined;
-    const ip = p.fixed_ips[0]?.ip_address ?? undefined;
+    const ips = portIps(p);
+    const ip = ips.length > 1 ? `${ips[0]} +${ips.length - 1}` : ips[0];
+    const allIps = ips.join(' ');
     let id: string;
     if (p.device_id && (vm || p.device_owner === 'oVirt')) {
       const vmId = vm?.id ?? p.device_id;
       id = nodeId.vm(vmId);
       const existing = nodes.get(id);
-      if (existing) existing.search += ` ${ip ?? ''} ${p.mac_address ?? ''}`;
+      if (existing) existing.search += ` ${allIps} ${p.mac_address ?? ''}`;
       else {
         nodes.set(id, {
           id,
@@ -157,7 +160,7 @@ export function buildTopology(input: TopologyInput): Topology {
           sub: vm?.status,
           state: vm ? (vm.status === 'up' ? 'up' : vm.status === 'down' ? 'down' : 'warn') : 'unknown',
           ref: vmId,
-          search: [vm?.name, p.device_id, ip, p.mac_address].filter(Boolean).join(' '),
+          search: [vm?.name, p.device_id, allIps, p.mac_address].filter(Boolean).join(' '),
         });
       }
     } else {
@@ -169,7 +172,7 @@ export function buildTopology(input: TopologyInput): Topology {
         sub: ip,
         state: p.status === 'ACTIVE' ? 'up' : 'down',
         ref: p.id,
-        search: [p.name, p.id, ip, p.mac_address].filter(Boolean).join(' '),
+        search: [p.name, p.id, allIps, p.mac_address].filter(Boolean).join(' '),
       });
     }
     portNode.set(p.id, id);

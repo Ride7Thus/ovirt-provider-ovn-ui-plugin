@@ -89,6 +89,61 @@ describe('mock provider', () => {
     expect(calls.violations).toEqual([]);
   });
 
+  it('several fixed IPs on a port and floating IPs on one of them, as the provider', async () => {
+    const nets = (await req('GET', '/network/v2.0/networks')).body.networks as { id: string; name: string }[];
+    const web = nets.find((n) => n.name === 'web-tier')!;
+    const ext = nets.find((n) => n.name === 'external-flat')!;
+    const lab = nets.find((n) => n.name === 'dev-lab')!;
+    const ips = (p: { fixed_ips: { ip_address: string }[] }) => p.fixed_ips.map((f) => f.ip_address);
+    const msg = (r: { body: { error: { message: string } } }) => r.body.error.message;
+    const subnets = (await req('GET', '/network/v2.0/subnets')).body.subnets as { id: string; network_id: string }[];
+    const auto = { subnet_id: subnets.find((x) => x.network_id === web.id)!.id };
+    const labAuto = { subnet_id: subnets.find((x) => x.network_id === lab.id)!.id };
+
+    const port = (await req('POST', '/network/v2.0/ports', { port: { network_id: web.id, fixed_ips: [{ ip_address: '10.10.1.200' }, auto, { ip_address: '10.10.1.201' }] } })).body.port;
+    expect(ips(port)[0]).toBe('10.10.1.200');
+    expect(ips(port)[2]).toBe('10.10.1.201');
+    expect(ips(port)).toHaveLength(3);
+    const dup = await req('POST', '/network/v2.0/ports', { port: { network_id: web.id, fixed_ips: [{ ip_address: '10.10.1.210' }, { ip_address: '10.10.1.210' }] } });
+    expect([dup.status, msg(dup)]).toEqual([400, 'Duplicate IP address 10.10.1.210 in fixed_ips']);
+    const taken = await req('POST', '/network/v2.0/ports', { port: { network_id: web.id, fixed_ips: [{ ip_address: '10.10.1.211' }, { ip_address: '10.10.1.201' }] } });
+    expect([taken.status, msg(taken)]).toEqual([400, `The ip 10.10.1.201 specified is already in use on network ${web.id}`]);
+    const stateless = await req('POST', '/network/v2.0/ports', { port: { network_id: lab.id, fixed_ips: [labAuto, labAuto] } });
+    expect(stateless.status).toBe(400);
+
+    const noChoice = await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, port_id: port.id } });
+    expect([noChoice.status, msg(noChoice)]).toEqual([400, `Port ${port.id} has multiple fixed IPv4 addresses. Must provide a specific IPv4 address when assigning a floating IP`]);
+    const noPort = await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, fixed_ip_address: '10.10.1.201' } });
+    expect([noPort.status, msg(noPort)]).toEqual([400, 'fixed_ip_address cannot be specified without a port_id']);
+    const wrong = await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, port_id: port.id, fixed_ip_address: '10.10.1.99' } });
+    expect([wrong.status, msg(wrong)]).toEqual([400, `Port ${port.id} does not have fixed ip 10.10.1.99`]);
+    const fip = (await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, port_id: port.id, fixed_ip_address: '10.10.1.201' } })).body.floatingip;
+    expect(fip.fixed_ip_address).toBe('10.10.1.201');
+    const again = await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, port_id: port.id, fixed_ip_address: '10.10.1.201' } });
+    expect([again.status, msg(again)]).toEqual([409, `Fixed IP 10.10.1.201 of port ${port.id} already has floating IP ${fip.id}`]);
+    const fip2 = (await req('POST', '/network/v2.0/floatingips', { floatingip: { floating_network_id: ext.id, port_id: port.id, fixed_ip_address: '10.10.1.200' } })).body.floatingip;
+    const moved = await req('PUT', `/network/v2.0/floatingips/${fip2.id}`, { floatingip: { port_id: port.id, fixed_ip_address: ips(port)[1] } });
+    expect(moved.body.floatingip.fixed_ip_address).toBe(ips(port)[1]);
+
+    const drop = await req('PUT', `/network/v2.0/ports/${port.id}`, { port: { fixed_ips: [{ ip_address: '10.10.1.200' }, { ip_address: ips(port)[1] }] } });
+    expect([drop.status, msg(drop)]).toEqual([400, `Cannot update the fixed_ips of the port ${port.id}, because its original fixed_ip has been associated to a floating ip`]);
+    const keep = await req('PUT', `/network/v2.0/ports/${port.id}`, { port: { fixed_ips: [{ ip_address: '10.10.1.201' }, { ip_address: ips(port)[1] }, auto] } });
+    expect(keep.status).toBe(200);
+    expect(ips(keep.body.port).slice(0, 2)).toEqual(['10.10.1.201', ips(port)[1]]);
+
+    const routers = (await req('GET', '/network/v2.0/routers')).body.routers as { id: string; name: string }[];
+    const lab2 = routers.find((r) => r.name === 'lab-router')!;
+    const attach = await req('PUT', `/network/v2.0/routers/${lab2.id}/add_router_interface`, { port_id: port.id });
+    expect([attach.status, msg(attach)]).toEqual([400, `Unable to attach port ${port.id} to router ${lab2.id}: a router port can have only one fixed IP`]);
+    const vip = await req('POST', '/lb/v2/lbaas/loadbalancers', { loadbalancer: { vip_port_id: port.id } });
+    expect(vip.status).toBe(400);
+
+    for (const f of [fip, fip2]) await req('DELETE', `/network/v2.0/floatingips/${f.id}`);
+    expect((await req('DELETE', `/network/v2.0/ports/${port.id}`)).status).toBe(204);
+    const calls = (await app.inject({ method: 'GET', url: '/__mock/calls' })).json();
+    expect(calls.violations).toEqual([]);
+  });
+
   it('enforces one subnet per network', async () => {
     const nets = (await req('GET', '/network/v2.0/networks?name=web-tier')).body.networks;
     const r = await req('POST', '/network/v2.0/subnets', { subnet: { network_id: nets[0].id, cidr: '10.99.0.0/24', ip_version: 4 } });

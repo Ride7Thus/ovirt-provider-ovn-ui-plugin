@@ -12,6 +12,13 @@
 // admin_state_up; ports created before their network's subnet get an address
 // when it is created; any spelling of "default" is a reserved group name.
 //
+// Several fixed IPs per port (docs/specs/multiple_fixed_ips.md of the provider):
+// all from the network's subnet, missing addresses are the lowest free ones;
+// duplicates, several on a dhcpv6-stateless subnet or a router port, and
+// attaching such a port to a router answer 400. A floating IP goes on one IPv4
+// address of the port (fixed_ip_address, required with several), one per
+// address, and a port update that drops that address answers 400 as in Neutron.
+//
 // OVN metadata service (provider 1.3.0): a network with ovn_metadata_enabled
 // has a hidden metadata port whose IP is taken: a port or VIP asking for it
 // gets "already in use" / "already allocated", as from the provider.
@@ -20,6 +27,7 @@ import {
   cidrContains,
   cidrLast,
   formatIp,
+  ipKey,
   isValidMac,
   nextFreeIp,
   parseCidr,
@@ -122,6 +130,52 @@ function allocateIp(s: Session, networkId: string, requested?: string): { ip: st
   const ip = nextFreeIp(cidr, usedIps(s, networkId));
   if (!ip) throw new HttpError(409, `No more IP addresses available on subnet ${sub.id}`);
   return { ip, subnet: sub };
+}
+
+type FixedIpEntry = { ip_address?: string | null; subnet_id?: string | null };
+
+/**
+ * The addresses of the fixed_ips entries of a port, in their order. None or one
+ * entry behave as before; with several, the given addresses are checked and the
+ * missing ones are the lowest free addresses, all from the network's subnet.
+ * The port being updated has its addresses removed by the caller, so they are
+ * free for it.
+ */
+function portAddresses(s: Session, networkId: string, entries: FixedIpEntry[]): { ip_address: string; subnet_id: string }[] {
+  const sub = subnetOfNetwork(s, networkId);
+  for (const e of entries) {
+    if (e.subnet_id && e.subnet_id !== sub?.id) throw new HttpError(400, `Subnet ${e.subnet_id} is not the subnet of network ${networkId}`);
+    if (e.ip_address && !parseIp(e.ip_address)) throw new HttpError(400, `Invalid IP address: ${e.ip_address}`);
+  }
+  const seen = new Set<string>();
+  for (const e of entries) {
+    if (!e.ip_address) continue;
+    if (seen.has(ipKey(e.ip_address))) throw new HttpError(400, `Duplicate IP address ${e.ip_address} in fixed_ips`);
+    seen.add(ipKey(e.ip_address));
+  }
+  if (entries.length <= 1) {
+    const alloc = allocateIp(s, networkId, entries[0]?.ip_address ?? undefined);
+    return alloc ? [{ ip_address: alloc.ip, subnet_id: alloc.subnet.id }] : [];
+  }
+  if (!sub) throw new HttpError(400, `Network ${networkId} has no subnet, a fixed IP cannot be assigned`);
+  if (sub.ipv6_address_mode === 'dhcpv6-stateless') {
+    throw new HttpError(400, `A port on subnet ${sub.id} can have only one fixed IP as the subnet is configured for automatic addresses`);
+  }
+  const cidr = parseCidr(sub.cidr)!;
+  const used = new Set(usedIps(s, networkId).map(ipKey));
+  for (const e of entries) {
+    if (!e.ip_address) continue;
+    if (!cidrContains(cidr, e.ip_address)) throw new HttpError(400, `${e.ip_address} is not a valid IP address for subnet ${sub.id} (${sub.cidr})`);
+    if (used.has(ipKey(e.ip_address))) throw new HttpError(400, `The ip ${e.ip_address} specified is already in use on network ${networkId}`);
+  }
+  const picked = entries.filter((e) => e.ip_address).map((e) => ipKey(e.ip_address!));
+  return entries.map((e) => {
+    if (e.ip_address) return { ip_address: ipKey(e.ip_address), subnet_id: sub.id };
+    const ip = nextFreeIp(cidr, [...used, ...picked]);
+    if (!ip) throw new HttpError(409, `No more IP addresses available on subnet ${sub.id}`);
+    picked.push(ip);
+    return { ip_address: ip, subnet_id: sub.id };
+  });
 }
 
 function newPort(s: Session, fields: Partial<PortRec> & { network_id: string }): PortRec {
@@ -497,11 +551,7 @@ export const networkHandlers: Record<string, Handler> = {
     const net = s.networks.get(b.network_id);
     if (!net) throw new HttpError(400, `Network ${b.network_id} does not exist`);
     if (b.mac_address !== undefined && !isValidMac(b.mac_address)) throw new HttpError(400, `Invalid MAC address ${b.mac_address}`);
-    const fixed = (b.fixed_ips ?? [])[0];
-    if (fixed?.subnet_id && fixed.subnet_id !== subnetOfNetwork(s, net.id)?.id) {
-      throw new HttpError(400, `Subnet ${fixed.subnet_id} is not the subnet of network ${net.id}`);
-    }
-    const alloc = allocateIp(s, net.id, fixed?.ip_address);
+    const fixedIps = portAddresses(s, net.id, b.fixed_ips ?? []);
     const portSec = b.port_security_enabled ?? net.port_security_enabled;
     let sgs: string[] = b.security_groups ?? [];
     if (portSec && !b.security_groups) sgs = [ensureDefaultSg(s).id];
@@ -513,7 +563,7 @@ export const networkHandlers: Record<string, Handler> = {
       admin_state_up: b.admin_state_up ?? true,
       port_security_enabled: portSec,
       security_groups: sgs,
-      fixed_ips: alloc ? [{ ip_address: alloc.ip, subnet_id: alloc.subnet.id }] : [],
+      fixed_ips: fixedIps,
       ...(b.mac_address ? { mac_address: b.mac_address } : {}),
       ...(b.device_id !== undefined ? { device_id: b.device_id } : {}),
       ...(b.device_owner !== undefined ? { device_owner: b.device_owner } : {}),
@@ -530,12 +580,18 @@ export const networkHandlers: Record<string, Handler> = {
       p.mac_address = b.mac_address;
     }
     if (b.fixed_ips !== undefined) {
-      const fixed = b.fixed_ips[0];
+      const entries: FixedIpEntry[] = b.fixed_ips;
+      if (entries.length > 1 && p.device_owner === 'network:router_interface') throw new HttpError(400, `Router port ${p.id} can have only one fixed IP`);
+      const kept = new Set(entries.filter((e) => e.ip_address).map((e) => ipKey(e.ip_address!)));
+      for (const f of s.floatingips.values()) {
+        if (f.port_id === p.id && f.fixed_ip_address && !kept.has(ipKey(f.fixed_ip_address))) {
+          throw new HttpError(400, `Cannot update the fixed_ips of the port ${p.id}, because its original fixed_ip has been associated to a floating ip`);
+        }
+      }
       const old = p.fixed_ips;
       p.fixed_ips = [];
       try {
-        const alloc = fixed ? allocateIp(s, p.network_id, fixed.ip_address) : allocateIp(s, p.network_id);
-        p.fixed_ips = alloc ? [{ ip_address: alloc.ip, subnet_id: alloc.subnet.id }] : [];
+        p.fixed_ips = portAddresses(s, p.network_id, entries);
       } catch (e) {
         p.fixed_ips = old;
         throw e;
@@ -637,6 +693,7 @@ export const networkHandlers: Record<string, Handler> = {
       });
     } else {
       port = get(s.ports, b.port_id, 'Port');
+      if (port.fixed_ips.length > 1) throw new HttpError(400, `Unable to attach port ${port.id} to router ${router.id}: a router port can have only one fixed IP`);
       const f = port.fixed_ips[0];
       if (!f?.ip_address || !f.subnet_id) throw new HttpError(400, `Port ${port.id} has no IP address`);
       subnet = get(s.subnets, f.subnet_id, 'Subnet');
@@ -690,6 +747,7 @@ export const networkHandlers: Record<string, Handler> = {
     if (!net) throw new HttpError(404, `Network ${b.floating_network_id} does not exist`);
     const sub = subnetOfNetwork(s, net.id);
     if (!sub || sub.ip_version !== 4) throw new HttpError(400, `Network ${net.id} has no IPv4 subnet`);
+    checkFixedIpAddress(b);
     if (b.floating_ip_address) {
       const cidr = parseCidr(sub.cidr)!;
       if (!cidrContains(cidr, b.floating_ip_address)) throw new HttpError(400, `${b.floating_ip_address} is not in subnet ${sub.cidr}`);
@@ -724,7 +782,7 @@ export const networkHandlers: Record<string, Handler> = {
     };
     s.floatingips.set(f.id, f);
     try {
-      if (b.port_id) associate(s, f, b.port_id);
+      if (b.port_id) associate(s, f, b.port_id, b.fixed_ip_address);
     } catch (e) {
       s.floatingips.delete(f.id);
       s.ports.delete(holder.id);
@@ -735,10 +793,11 @@ export const networkHandlers: Record<string, Handler> = {
   updateFloatingIp: (s, r) => {
     const f = get(s.floatingips, r.params.floatingip_id, 'Floating IP');
     const b = r.body.floatingip ?? {};
+    checkFixedIpAddress(b);
     if (b.description !== undefined) f.description = b.description;
     if ('port_id' in b) {
       if (b.port_id === null) Object.assign(f, { port_id: null, fixed_ip_address: null, subnet_id: null, router_id: null, status: 'DOWN' });
-      else associate(s, f, b.port_id);
+      else associate(s, f, b.port_id, b.fixed_ip_address);
     }
     f.updated_at = s.now();
     return { status: 200, body: { floatingip: fipView(s, f) } };
@@ -855,15 +914,35 @@ function setGateway(s: Session, router: Router, info: any) {
   };
 }
 
-function associate(s: Session, f: FloatingIp, portId: string) {
+/** fixed_ip_address of a floating IP request: an address, and only with a port_id. */
+function checkFixedIpAddress(b: { fixed_ip_address?: string | null; port_id?: string | null }) {
+  if (!b.fixed_ip_address) return;
+  if (!parseIp(b.fixed_ip_address)) throw new HttpError(400, `Invalid IP address: ${b.fixed_ip_address}`);
+  if (!b.port_id) throw new HttpError(400, 'fixed_ip_address cannot be specified without a port_id');
+}
+
+/**
+ * Associates a floating IP with an IPv4 address of a port: `fixedIp`, which a
+ * port with several IPv4 addresses needs (as in Neutron), else its only one.
+ * Each address of a port has at most one floating IP.
+ */
+function associate(s: Session, f: FloatingIp, portId: string, fixedIp?: string | null) {
   const p = s.ports.get(portId);
   if (!p) throw new HttpError(404, `Port ${portId} does not exist`);
   if (p.device_owner?.startsWith('network:')) throw new HttpError(400, `Port ${portId} cannot have a floating IP`);
-  const fixed = p.fixed_ips.find((x) => parseIp(x.ip_address)?.version === 4);
-  if (!fixed?.subnet_id) throw new HttpError(400, `Port ${portId} has no IPv4 address`);
-  const other = [...s.floatingips.values()].find((x) => x.port_id === portId && x.id !== f.id);
-  if (other) throw new HttpError(409, `Port ${portId} already has floating IP ${other.floating_ip_address}`);
-  const router = routerOfSubnet(s, fixed.subnet_id);
+  const v4 = p.fixed_ips.filter((x) => parseIp(x.ip_address)?.version === 4 && x.subnet_id);
+  if (!v4.length) throw new HttpError(400, `Port ${portId} has no IPv4 address`);
+  let fixed = v4[0];
+  if (fixedIp) {
+    const match = p.fixed_ips.find((x) => x.ip_address && ipKey(x.ip_address) === ipKey(fixedIp));
+    if (!match || parseIp(match.ip_address)?.version !== 4) throw new HttpError(400, `Port ${portId} does not have fixed ip ${fixedIp}`);
+    fixed = match;
+  } else if (v4.length > 1) {
+    throw new HttpError(400, `Port ${portId} has multiple fixed IPv4 addresses. Must provide a specific IPv4 address when assigning a floating IP`);
+  }
+  const other = [...s.floatingips.values()].find((x) => x.port_id === portId && x.id !== f.id && x.fixed_ip_address === fixed.ip_address);
+  if (other) throw new HttpError(409, `Fixed IP ${fixed.ip_address} of port ${portId} already has floating IP ${other.id}`);
+  const router = routerOfSubnet(s, fixed.subnet_id ?? '');
   if (!router || router.external_gateway_info?.network_id !== f.floating_network_id) {
     throw new HttpError(400, `Subnet ${fixed.subnet_id} of port ${portId} is not connected to a router with a gateway on network ${f.floating_network_id}`);
   }

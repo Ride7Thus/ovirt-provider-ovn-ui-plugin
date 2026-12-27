@@ -483,6 +483,7 @@ export const lbHandlers: Record<string, Handler> = {
     if (b.vip_port_id) {
       port = s.ports.get(b.vip_port_id);
       if (!port) throw new HttpError(404, `Port ${b.vip_port_id} not found`);
+      if (port.fixed_ips.length > 1) throw new HttpError(400, `Port ${port.id} has several fixed IPs, a load balancer VIP port must have one`);
       subnet = s.subnets.get(port.fixed_ips[0]?.subnet_id ?? '');
       if (!subnet) throw new HttpError(400, `Port ${b.vip_port_id} has no address`);
     } else if (b.vip_subnet_id) {

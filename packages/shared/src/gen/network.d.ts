@@ -634,6 +634,7 @@ export interface components {
             device_owner?: string;
             /** @description The chassis the port is requested on. */
             "binding:host_id"?: string;
+            /** @description Every address of the port, all from the subnet of its network; the VM gets the first one by DHCP. */
             fixed_ips: components["schemas"]["FixedIp"][];
             port_security_enabled: boolean;
             security_groups: components["schemas"]["Uuid"][];
@@ -647,6 +648,18 @@ export interface components {
             device_id?: string;
             device_owner?: string;
             "binding:host_id"?: string;
+            /**
+             * @description The addresses of the port, from the subnet of its network; on
+             *     update they replace the current ones. An entry with `ip_address`
+             *     takes that address, one without it a free address. One entry
+             *     without `ip_address` gives the port a dynamic address from OVN;
+             *     with several entries the provider picks the missing addresses.
+             *     An address given twice, an address in use by another port, more
+             *     than one entry for a router port or on a `dhcpv6-stateless`
+             *     subnet answer 400. An update that leaves out the address of an
+             *     associated floating IP answers 400, as in Neutron: disassociate
+             *     the floating IP first.
+             */
             fixed_ips?: {
                 ip_address?: components["schemas"]["IpAddress"];
                 subnet_id?: components["schemas"]["Uuid"];
@@ -750,7 +763,7 @@ export interface components {
             tenant_id: components["schemas"]["TenantId"];
             project_id: components["schemas"]["TenantId"];
             floating_ip_address: components["schemas"]["IpAddress"];
-            /** @description The address of the associated port, null when not associated. */
+            /** @description The address of the associated port the floating IP leads to, null when not associated. */
             fixed_ip_address: string | null;
             /** Format: uuid */
             subnet_id: string | null;
@@ -792,8 +805,7 @@ export interface components {
              */
             port_id?: string | null;
             description?: string;
-            /** @description Not supported, any value but null or empty is rejected. */
-            fixed_ip_address?: null;
+            fixed_ip_address?: components["schemas"]["FloatingIpFixedIpAddress"];
         };
         FloatingIpUpdate: {
             /**
@@ -804,9 +816,17 @@ export interface components {
              */
             port_id?: string | null;
             description?: string;
-            /** @description Not supported, any value but null or empty is rejected. */
-            fixed_ip_address?: null;
+            fixed_ip_address?: components["schemas"]["FloatingIpFixedIpAddress"];
         };
+        /**
+         * @description The IPv4 address of the port to associate with, as in Neutron:
+         *     required when the port has several IPv4 addresses (400 otherwise),
+         *     400 when the port does not have it or when `port_id` is not given;
+         *     409 when another floating IP is associated with the same address.
+         *     With the current port and another address, the floating IP moves to
+         *     that address.
+         */
+        FloatingIpFixedIpAddress: string | null;
         SecurityGroup: {
             id: components["schemas"]["Uuid"];
             name: string;

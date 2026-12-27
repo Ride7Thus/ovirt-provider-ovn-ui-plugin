@@ -291,17 +291,17 @@ export function MemberDialog({ lb, pool, member, members, onClose }: { lb: LoadB
   const api = useApi();
   const ctx = useLbCtx();
   const isNew = !member;
-  const cands = ctx.memberCandidates(lb);
+  const cands = ctx.memberTargets(lb);
   const listener = ctx.children.get(lb.id)?.listeners.find((l) => l.default_pool_id === pool.id);
-  const [portId, setPortId] = useState(cands[0]?.id ?? CUSTOM);
+  const [portId, setPortId] = useState(cands[0]?.key ?? CUSTOM);
   const [address, setAddress] = useState(member?.address ?? '');
   const [port, setPort] = useState(member ? String(member.protocol_port) : listener ? String(listener.protocol_port) : '');
   const [name, setName] = useState(member?.name ?? '');
   const [inRotation, setInRotation] = useState((member?.weight ?? 1) === 1);
   const [enabled, setEnabled] = useState(member?.admin_state_up ?? true);
   const vipV = ctx.subnetMap.get(lb.vip_subnet_id)?.ip_version ?? 4;
-  const chosen = cands.find((p) => p.id === portId);
-  const effAddress = isNew ? (portId === CUSTOM ? address.trim() : chosen?.fixed_ips[0]?.ip_address ?? '') : member.address;
+  const chosen = cands.find((c) => c.key === portId);
+  const effAddress = isNew ? (portId === CUSTOM ? address.trim() : chosen?.address ?? '') : member.address;
   const allowed = ctx.memberSubnets(lb);
   const ip = parseIp(effAddress);
   const errors = {
@@ -328,7 +328,7 @@ export function MemberDialog({ lb, pool, member, members, onClose }: { lb: LoadB
   );
   const pickPort = (v: string) => {
     setPortId(v);
-    const p = cands.find((x) => x.id === v);
+    const p = cands.find((x) => x.key === v)?.port;
     const vm = p ? ctx.vms.byId.get(p.device_id ?? '') : undefined;
     if (vm && !name) setName(vm.name);
   };
@@ -337,8 +337,8 @@ export function MemberDialog({ lb, pool, member, members, onClose }: { lb: LoadB
       {isNew ? (
         <FormGroup label={t('lb.memberTarget')} fieldId="member-port">
           <FormSelect id="member-port" value={portId} onChange={(_e, v) => pickPort(v)}>
-            {cands.map((p) => (
-              <FormSelectOption key={p.id} value={p.id} label={ctx.portLabel(p)} />
+            {cands.map((c) => (
+              <FormSelectOption key={c.key} value={c.key} label={ctx.portLabel(c.port, c.address)} />
             ))}
             <FormSelectOption value={CUSTOM} label={t('lb.memberAddress')} />
           </FormSelect>

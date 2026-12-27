@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../helpers/fixtures';
+import { multiIpPort, newSession } from '../helpers/mock';
 
 const S = '05-routers';
 
@@ -115,13 +116,16 @@ test.describe('Routers', () => {
   });
 
   test('interfaces: add an existing port', async ({ page, openApp }) => {
-    await openApp('/routers');
+    const token = await newSession();
+    await multiIpPort(token, 'app-tier', 'multi', ['10.10.2.240', '10.10.2.241']);
+    await openApp('/routers', { token });
     await openRouter(page, 'edge-router', 'interfaces');
     await page.getByTestId('remove-if-10.10.2.1').click();
     await dialog(page, 'remove-interface').getByTestId('dialog-ok').click();
     await page.getByTestId('add-interface').click();
     const add = dialog(page, 'interface');
     await add.locator('#if-by-port').check();
+    await expect(add.locator('#if-port option', { hasText: 'multi' })).toHaveCount(0);
     await selectByText(add.locator('#if-port'), 'reserved-vip');
     await shot(page, S, '13-add-interface-by-port');
     await add.getByTestId('dialog-ok').click();

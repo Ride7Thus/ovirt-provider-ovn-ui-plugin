@@ -66,9 +66,16 @@ export function useLbCtx() {
       const allowed = new Set(memberSubnets(lb).map((s) => s.id));
       return (portsD ?? []).filter((p) => !isServicePort(p) && p.fixed_ips.some((f) => f.subnet_id && allowed.has(f.subnet_id) && f.ip_address));
     };
-    const portLabel = (p: Port) => {
+    /** Each address of the candidate ports that can be a member: a port with several fixed IPs gives several. */
+    const memberTargets = (lb: LoadBalancer): { key: string; port: Port; address: string }[] => {
+      const allowed = new Set(memberSubnets(lb).map((s) => s.id));
+      return memberCandidates(lb).flatMap((p) =>
+        p.fixed_ips.filter((f) => f.ip_address && f.subnet_id && allowed.has(f.subnet_id)).map((f) => ({ key: `${p.id} ${f.ip_address}`, port: p, address: f.ip_address! })),
+      );
+    };
+    const portLabel = (p: Port, address = p.fixed_ips[0]?.ip_address ?? '') => {
       const vm = vmsById.get(p.device_id ?? '');
-      return `${vm ? `${vm.name} / ` : ''}${p.name || p.id.slice(0, 8)} — ${p.fixed_ips[0]?.ip_address ?? ''}`;
+      return `${vm ? `${vm.name} / ` : ''}${p.name || p.id.slice(0, 8)} — ${address}`;
     };
     /** VM (name) behind a member address, if any. */
     const vmOfAddress = (address: string) => {
@@ -82,7 +89,7 @@ export function useLbCtx() {
       const net = r?.external_gateway_info?.network_id;
       return (fipsD ?? []).filter((f) => !f.port_id && net && f.floating_network_id === net);
     };
-    return { children, subnetMap, networks: indexBy(networksD), memberSubnets, memberCandidates, portLabel, vmOfAddress, fipsOnVip, freeFipsForVip, poolLb };
+    return { children, subnetMap, networks: indexBy(networksD), memberSubnets, memberCandidates, memberTargets, portLabel, vmOfAddress, fipsOnVip, freeFipsForVip, poolLb };
   }, [lbsD, listenersD, poolsD, hmsD, portsD, subnetsD, networksD, routersD, fipsD, vmsById]);
   return { ...derived, lbs, listeners, pools, hms, ports, subnets, fips, vms };
 }

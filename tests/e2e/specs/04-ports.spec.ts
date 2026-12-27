@@ -1,4 +1,5 @@
 import { dialog, expect, selectRow, shot, test } from '../helpers/fixtures';
+import { mockApi, multiIpPort, newSession } from '../helpers/mock';
 
 const S = '04-ports';
 
@@ -92,6 +93,71 @@ test.describe('Ports', () => {
     await expect(row.locator('[data-status="down"]')).toHaveCount(1);
   });
 
+  test('several fixed IPs: given and picked by the provider, list and details', async ({ page, openApp }) => {
+    await openApp('/ports');
+    await page.getByTestId('action-new').click();
+    const d = dialog(page, 'port');
+    await d.locator('#port-network').selectOption({ label: 'web-tier' });
+    await d.locator('#port-name').fill('multi');
+    await d.locator('#port-ip-static').check();
+    await d.locator('#port-ip-value').fill('10.10.1.200');
+    await d.locator('#port-ip-add').click();
+    await d.locator('#port-ip-extra-0').fill('10.10.1.200');
+    await expect(d).toContainText('10.10.1.200 is given twice');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.locator('#port-ip-extra-0').fill('10.10.1.2');
+    await expect(d).toContainText('10.10.1.2 is already used');
+    await shot(page, S, '14-new-several-ips-errors');
+    await d.locator('#port-ip-extra-0').fill('10.10.1.201');
+    await d.locator('#port-ip-add').click();
+    await expect(d.locator('#port-ip-extra-1')).toHaveAttribute('placeholder', 'Picked by the provider');
+    await shot(page, S, '15-new-several-ips');
+    await d.getByTestId('dialog-ok').click();
+
+    const ips = page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'multi' }).locator('[data-testid^="port-ips-"] div');
+    await expect(ips).toHaveCount(3);
+    await expect(ips.nth(0)).toHaveText('10.10.1.200');
+    await expect(ips.nth(1)).toHaveText('10.10.1.201');
+    await shot(page, S, '16-list-several-ips');
+
+    await page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'multi' }).getByRole('link').first().click();
+    await expect(page.getByTestId('port-ips')).toContainText('10.10.1.200 (DHCP)');
+    await expect(page.getByTestId('fields')).toContainText('IP addresses');
+    await shot(page, S, '17-details-several-ips');
+  });
+
+  test('several fixed IPs: an address with a floating IP stays, the others can go', async ({ page, openApp }) => {
+    const token = await newSession();
+    const port = await multiIpPort(token, 'web-tier', 'multi', ['10.10.1.200', '10.10.1.201', '']);
+    const ext = (await mockApi(token, 'GET', '/network/v2.0/networks?name=external-flat')).networks[0];
+    await mockApi(token, 'POST', '/network/v2.0/floatingips', {
+      floatingip: { floating_network_id: ext.id, floating_ip_address: '203.0.113.50', port_id: port.id, fixed_ip_address: '10.10.1.201' },
+    });
+    await openApp('/ports', { token });
+    const row = page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'multi' });
+    await expect(row).toContainText('203.0.113.50');
+
+    await selectRow(page, 'ports', 'multi');
+    await page.getByTestId('action-edit').click();
+    const d = dialog(page, 'port');
+    await expect(d.locator('#port-ip-extra-0')).toHaveValue('10.10.1.201');
+    await expect(d.getByTestId('port-extra-ips')).toContainText('Floating IP 203.0.113.50');
+    await d.getByTestId('port-ip-extra-remove-0').click();
+    await expect(d.getByTestId('port-fip-error')).toContainText('10.10.1.201 has floating IP 203.0.113.50');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '18-edit-several-ips-fip-address');
+    await d.getByTestId('dialog-cancel').click();
+
+    await page.getByTestId('action-edit').click();
+    await d.getByTestId('port-ip-extra-remove-1').click();
+    await d.getByTestId('dialog-ok').click();
+    await expect(row.locator('[data-testid^="port-ips-"] div')).toHaveCount(2);
+
+    await row.getByRole('link').first().click();
+    await expect(page.getByTestId('port-fips')).toContainText('203.0.113.50 → 10.10.1.201');
+    await shot(page, S, '19-details-floating-ip-address');
+  });
+
   test('remove a port with a floating IP', async ({ page, openApp }) => {
     await openApp('/ports');
     await selectRow(page, 'ports', 'bastion');
@@ -101,6 +167,30 @@ test.describe('Ports', () => {
     await shot(page, S, '09-remove-confirm');
     await d.getByTestId('dialog-ok').click();
     await expect(page.getByTestId('list-ports')).not.toContainText('bastion');
+  });
+
+  test('security groups: filter by name keeps the hidden ones checked', async ({ page, openApp }) => {
+    await openApp('/ports');
+    await selectRow(page, 'ports', 'web-02');
+    await page.getByTestId('action-edit').click();
+    const d = dialog(page, 'port');
+    const groups = d.getByTestId('port-sgs');
+    await expect(d).toContainText('Selected: 1 of 4');
+    await d.getByTestId('port-sg-filter').locator('input').fill('DB');
+    await expect(groups.getByText('db-sg', { exact: true })).toBeVisible();
+    await expect(groups.getByText('web-sg', { exact: true })).toHaveCount(0);
+    await expect(groups.getByText('app-sg', { exact: true })).toHaveCount(0);
+    await groups.getByText('db-sg', { exact: true }).click();
+    await expect(d).toContainText('Selected: 2 of 4');
+    await shot(page, S, '20-edit-sg-filter');
+    await d.getByTestId('port-sg-filter').locator('input').fill('nothing');
+    await expect(groups).toContainText('No items match the search');
+    await d.getByTestId('port-sg-filter').getByRole('button', { name: 'Reset' }).click();
+    await expect(d.locator(`#${await groups.getByText('web-sg', { exact: true }).getAttribute('for')}`)).toBeChecked();
+    await d.getByTestId('dialog-ok').click();
+    const row = page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'web-02' });
+    await expect(row).toContainText('web-sg');
+    await expect(row).toContainText('db-sg');
   });
 
   test('details: general and security groups', async ({ page, openApp }) => {

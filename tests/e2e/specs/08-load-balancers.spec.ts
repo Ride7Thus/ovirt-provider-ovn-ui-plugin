@@ -1,5 +1,6 @@
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../helpers/fixtures';
+import { multiIpPort, newSession } from '../helpers/mock';
 
 const S = '08-load-balancers';
 
@@ -240,6 +241,21 @@ test.describe('Load balancers', () => {
     await page.getByTestId('remove-member').click();
     await dialog(page, 'remove-member').getByTestId('dialog-ok').click();
     await expect(list).not.toContainText('10.10.2.4');
+  });
+
+  test('members: any address of a port with several fixed IPs', async ({ page, openApp }) => {
+    const token = await newSession();
+    await multiIpPort(token, 'web-tier', 'multi', ['10.10.1.200', '10.10.1.201']);
+    await openApp('/load-balancers', { token });
+    await openLb(page, 'web-lb', 'members');
+    await selectByText(page.locator('#members-pool'), 'web-https');
+    await page.getByTestId('add-member').click();
+    const d = dialog(page, 'member');
+    await expect(d.locator('#member-port option', { hasText: 'multi' })).toHaveCount(2);
+    await selectByText(d.locator('#member-port'), 'multi — 10.10.1.201');
+    await shot(page, S, '31-new-member-second-address');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('list-lb-members')).toContainText('10.10.1.201');
   });
 
   test('floating IP on the VIP, failover, disable', async ({ page, openApp }) => {

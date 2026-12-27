@@ -163,6 +163,11 @@ systemctl enable %{service}.service >/dev/null 2>&1 || :
 %{_unitdir}/%{service}.service
 
 %changelog
+* Sun Dec 27 2026 Ride7Thus <dred924@gmail.com> - 0.3.0-1
+- Several fixed IPs on a port (needs the ovirt-provider-ovn release after 1.4.0)
+- Floating IPs: the fixed IP is chosen on a port with several IPv4 addresses
+- Load balancer members: any address of a port with several fixed IPs
+- Port dialog: security groups filtered by name, count of the selected ones
 * Fri Dec 04 2026 Ride7Thus <dred924@gmail.com> - 0.2.0-1
 - Needs ovirt-provider-ovn 1.3.1
 - OVN metadata service of networks (ovn_metadata_enabled)
