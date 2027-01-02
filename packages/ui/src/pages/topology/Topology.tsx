@@ -30,7 +30,8 @@ import { PageHeader } from '../../components/PageHeader';
 import { ErrorAlert, Loading } from '../../components/States';
 import { useT } from '../../i18n';
 import { OpStatus } from '../load-balancers/StatusBadge';
-import { routerStatus } from '../routers/routerCtx';
+import { LinkRouterDialog } from '../routers/LinkDialog';
+import { routerStatus, useRouterLinks } from '../routers/routerCtx';
 import { ICONS, STATE_COLOR } from './icons';
 import { TopologyGraph, type GraphHandle } from './TopologyGraph';
 import { useTopology } from './useTopology';
@@ -65,6 +66,48 @@ function download(name: string, data: Blob | string, type: string) {
   URL.revokeObjectURL(a.href);
 }
 
+/** A router in the side panel: its interfaces, the routers linked to it, and linking it to another. */
+function RouterNodeDetails({ node, r, topo }: { node: TopoNode; r: Resources; topo: Topo }) {
+  const { t } = useT();
+  const [linking, setLinking] = useState(false);
+  const rt = r.routers?.find((x) => x.id === node.ref);
+  const links = useRouterLinks(rt?.id);
+  const ifs = topo.edges.filter((e) => e.kind === 'interface' && e.source === node.id);
+  return (
+    <>
+      <Fields
+        columns={1}
+        items={[
+          [t('kind.router'), <Link key="r" to={`/routers/${node.ref}`}>{node.label}</Link>],
+          [t('common.status'), <span key="s"><UpDown up={rt?.admin_state_up} label={rt ? routerStatus(rt) : undefined} /> {rt ? routerStatus(rt) : ''}</span>],
+          [t('rt.gateway'), rt?.external_gateway_info ? <Mono key="g">{rt.external_gateway_info.external_fixed_ips[0]?.ip_address}</Mono> : <Muted>{t('rt.gatewayNone')}</Muted>],
+          [t('rt.snat'), rt?.external_gateway_info ? (rt.external_gateway_info.enable_snat ? t('common.yes') : t('common.no')) : '—'],
+          [t('rt.interfaces'), ifs.map((e) => <div key={e.id}><Mono>{e.label}</Mono> <Muted>{topo.nodes.find((x) => x.id === e.target)?.label}</Muted></div>)],
+          [t('rt.routes'), rt?.routes.length ?? 0],
+          [
+            t('rt.linkedRouters'),
+            links.length ? (
+              links.map((l) => (
+                <div key={l.peerPort.id} data-testid={`topo-link-${l.peer.name}`}>
+                  <Link to={`/routers/${l.peer.id}`}>{l.peer.name || l.peer.id.slice(0, 8)}</Link> <Mono>{l.peerIp}</Mono> <Muted>{`${l.network?.name ?? l.subnet.cidr} · ${t('rt.linkRouteCount', { n: l.routesOut.length, m: l.routesIn.length })}`}</Muted>
+                </div>
+              ))
+            ) : (
+              <Muted key="none">{t('common.none')}</Muted>
+            ),
+          ],
+        ]}
+      />
+      {rt && (
+        <Button variant="secondary" size="sm" onClick={() => setLinking(true)} style={{ marginTop: 12 }} data-testid="topo-link-router">
+          {t('rt.linkRouter')}
+        </Button>
+      )}
+      {linking && rt && <LinkRouterDialog router={rt} onClose={() => setLinking(false)} />}
+    </>
+  );
+}
+
 /** Details of the selected node in the side panel, with links to the resource pages. */
 function NodeDetails({ node, r, topo }: { node: TopoNode; r: Resources; topo: Topo }) {
   const { t } = useT();
@@ -88,23 +131,7 @@ function NodeDetails({ node, r, topo }: { node: TopoNode; r: Resources; topo: To
       />
     );
   }
-  if (node.kind === 'router') {
-    const rt = r.routers?.find((x) => x.id === node.ref);
-    const ifs = topo.edges.filter((e) => e.kind === 'interface' && e.source === node.id);
-    return (
-      <Fields
-        columns={1}
-        items={[
-          [t('kind.router'), link(`/routers/${node.ref}`, node.label)],
-          [t('common.status'), <span key="s"><UpDown up={rt?.admin_state_up} label={rt ? routerStatus(rt) : undefined} /> {rt ? routerStatus(rt) : ''}</span>],
-          [t('rt.gateway'), rt?.external_gateway_info ? <Mono key="g">{rt.external_gateway_info.external_fixed_ips[0]?.ip_address}</Mono> : <Muted>{t('rt.gatewayNone')}</Muted>],
-          [t('rt.snat'), rt?.external_gateway_info ? (rt.external_gateway_info.enable_snat ? t('common.yes') : t('common.no')) : '—'],
-          [t('rt.interfaces'), ifs.map((e) => <div key={e.id}><Mono>{e.label}</Mono> <Muted>{topo.nodes.find((x) => x.id === e.target)?.label}</Muted></div>)],
-          [t('rt.routes'), rt?.routes.length ?? 0],
-        ]}
-      />
-    );
-  }
+  if (node.kind === 'router') return <RouterNodeDetails node={node} r={r} topo={topo} />;
   if (node.kind === 'vm' || node.kind === 'port') {
     const ports = (r.ports ?? []).filter((p) => (node.kind === 'vm' ? (r.vms.get(p.device_id ?? '')?.id ?? p.device_id) === node.ref : p.id === node.ref));
     const vm = r.vms.get(node.ref);

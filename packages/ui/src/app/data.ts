@@ -43,6 +43,19 @@ export function useFloatingIps() {
   const api = useApi();
   return useList<FloatingIp>(keys.floatingips, async () => (await api.network.GET('/floatingips')).data!.floatingips);
 }
+/** GET /extensions, once: what the provider supports does not change while the page is open. */
+export function useExtensions() {
+  const api = useApi();
+  return useQuery({ queryKey: ['network', 'extensions'], queryFn: async () => (await api.network.GET('/extensions')).data!.extensions, staleTime: Infinity });
+}
+
+/**
+ * Whether routes can be added and removed on the server (extraroute-atomic,
+ * provider 1.6.0). Without it a change reads the router and PUTs all routes.
+ */
+export function useAtomicRoutes(): boolean {
+  return useExtensions().data?.some((x) => x.alias === 'extraroute-atomic') ?? false;
+}
 export function useSecurityGroups() {
   const api = useApi();
   return useList<SecurityGroup>(keys.securityGroups, async () => (await api.network.GET('/security-groups')).data!.security_groups);

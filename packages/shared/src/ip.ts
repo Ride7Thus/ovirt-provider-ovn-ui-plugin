@@ -149,6 +149,11 @@ export function cidrContains(c: Cidr, ip: Ip | string | null | undefined): boole
   return p.value >= c.network && p.value <= cidrLast(c);
 }
 
+/** Whether two CIDRs share an address (one contains the other). */
+export function cidrsOverlap(a: Cidr, b: Cidr): boolean {
+  return a.version === b.version && a.network <= cidrLast(b) && b.network <= cidrLast(a);
+}
+
 /**
  * Allocation pool as ovirt-provider-ovn reports it: from the third address
  * of the CIDR (net[2]) to its last (net[-1]); null for CIDRs of 2 addresses

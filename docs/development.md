@@ -65,7 +65,8 @@ dev image with bundled fonts, so screenshots are identical on any host.
 One process on port 9000 serves `/network/v2.0`, `/identity/v2.0`,
 `/lb/v2` and `/engine/ovirt-engine/api/vms`. Each token is an isolated
 provider seeded from a scenario (`default`, `empty`, `no-lb`,
-`no-gateway-chassis`), so tests run in parallel. Test control:
+`no-gateway-chassis`, `provider-1.5` without `extraroute-atomic`), so tests
+run in parallel. Test control:
 
 - `POST /__mock/sessions {scenario}` -> `{token}`
 - `POST /__mock/sessions/<token>/faults {op: "network:listNetworks", status, message, times}`

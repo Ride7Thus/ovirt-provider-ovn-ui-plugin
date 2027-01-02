@@ -1,11 +1,12 @@
-// Router details: general, interfaces, static routes, external gateway,
-// floating IPs. Interfaces are removed by port: exact for interfaces made from
-// a subnet and from a port.
+// Router details: general, interfaces, static routes, linked routers,
+// external gateway, floating IPs. Interfaces are removed by port: exact for
+// interfaces made from a subnet and from a port. Linked routers are those with
+// an interface on a subnet of this router (a transit network).
 import { Alert, Button, Stack, StackItem, Toolbar, ToolbarContent, ToolbarItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import type { Route, Router } from '@ovn-ui/shared';
+import { sameRoute, type Route, type Router, type RouterLink } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
 import { useApiMutation, useRouter, useVms } from '../../app/data';
 import { Mono, Muted, NameLink, Tag, UpDown, VmName, YesNo } from '../../components/Bits';
@@ -13,12 +14,23 @@ import { ConfirmRemove } from '../../components/Dialogs';
 import { DetailsPage, Fields } from '../../components/Details';
 import { useT } from '../../i18n';
 import { InterfaceDialog } from './InterfaceDialog';
-import { RouteDialog, useSaveRoutes } from './RouteDialog';
+import { LinkRouterDialog, UnlinkDialog } from './LinkDialog';
+import { RouteDialog, useRouteChange } from './RouteDialog';
 import { GatewayDialog, RouterDialog, ROUTER_INVALIDATE } from './RouterDialog';
 import { RemoveRouterDialog } from './Routers';
-import { putRouter, routerPut, routerStatus, useRouterInfo, type RouterInterfaceInfo } from './routerCtx';
+import { putRouter, routerPut, routerStatus, useRouterInfo, useRouterLinks, type RouterInterfaceInfo } from './routerCtx';
 
-type DialogKind = 'edit' | 'remove' | 'add-if' | 'add-route' | 'gateway' | 'clear-gateway' | { removeIf: RouterInterfaceInfo } | { removeRoute: Route };
+type DialogKind =
+  | 'edit'
+  | 'remove'
+  | 'add-if'
+  | 'add-route'
+  | 'gateway'
+  | 'clear-gateway'
+  | 'link'
+  | { removeIf: RouterInterfaceInfo }
+  | { removeRoute: Route }
+  | { unlink: RouterLink };
 
 function SubToolbar({ children }: { children: React.ReactNode }) {
   return (
@@ -62,7 +74,8 @@ export function RouterDetails() {
     invalidate: ROUTER_INVALIDATE,
     success: () => t('rt.gatewayCleared', { name: r!.name }),
   });
-  const saveRoutes = useSaveRoutes(r ?? ({ id: '', name: '', routes: [] } as unknown as Router));
+  const routeChange = useRouteChange(r ?? ({ id: '', name: '', routes: [] } as unknown as Router));
+  const links = useRouterLinks(r?.id);
 
   if (!r) {
     return <DetailsPage basePath={`/routers/${id}`} title={title} crumbs={[{ label: t('nav.routers'), to: '/routers' }, { label: String(title) }]} isLoading={q.isLoading} notFound={!q.isLoading} tabs={[]} />;
@@ -158,21 +171,84 @@ export function RouterDetails() {
               <Tr>
                 <Th>{t('rt.destination')}</Th>
                 <Th>{t('rt.nexthop')}</Th>
+                <Th>{t('rt.via')}</Th>
                 <Th screenReaderText="actions" />
               </Tr>
             </Thead>
             <Tbody>
-              {r.routes.map((rt) => (
-                <Tr key={`${rt.destination}-${rt.nexthop}`}>
+              {r.routes.map((rt) => {
+                const via = links.find((l) => l.routesOut.some((x) => sameRoute(x, rt)));
+                const ecmp = r.routes.filter((x) => x.destination === rt.destination).length > 1;
+                return (
+                  <Tr key={`${rt.destination}-${rt.nexthop}`}>
+                    <Td>
+                      <Mono>{rt.destination}</Mono> {ecmp && <Tag color="purple">ECMP</Tag>}
+                    </Td>
+                    <Td>
+                      <Mono>{rt.nexthop}</Mono>
+                    </Td>
+                    <Td>{via ? <NameLink to={`/routers/${via.peer.id}`}>{via.peer.name || via.peer.id.slice(0, 8)}</NameLink> : <Muted>—</Muted>}</Td>
+                    <Td isActionCell>
+                      <Button variant="secondary" size="sm" onClick={() => setDialog({ removeRoute: rt })} data-testid={`remove-route-${rt.destination}-${rt.nexthop}`}>
+                        {t('common.remove')}
+                      </Button>
+                    </Td>
+                  </Tr>
+                );
+              })}
+            </Tbody>
+          </Table>
+        )}
+      </div>
+    </Stack>
+  );
+
+  const routeList = (routes: Route[]) =>
+    routes.length ? routes.map((x) => <div key={`${x.destination}-${x.nexthop}`}><Mono>{x.destination}</Mono></div>) : <Muted>—</Muted>;
+  const linksTab = (
+    <Stack>
+      <SubToolbar>
+        <Button variant="secondary" onClick={() => setDialog('link')} data-testid="link-router">
+          {t('rt.linkRouter')}
+        </Button>
+      </SubToolbar>
+      <div className="ovn-table-wrap">
+        {!links.length ? (
+          <Alert variant="info" isInline isPlain title={t('rt.noLinks')} style={{ padding: 12 }} />
+        ) : (
+          <Table variant="compact" className="ovn-table" aria-label="linked routers" data-testid="router-links">
+            <Thead>
+              <Tr>
+                <Th>{t('kind.router')}</Th>
+                <Th>{t('port.network')}</Th>
+                <Th>{t('rt.linkLocalIp')}</Th>
+                <Th>{t('rt.linkPeerIp')}</Th>
+                <Th>{t('rt.linkRoutesOut')}</Th>
+                <Th>{t('rt.linkRoutesIn')}</Th>
+                <Th screenReaderText="actions" />
+              </Tr>
+            </Thead>
+            <Tbody>
+              {links.map((l) => (
+                <Tr key={l.peerPort.id} data-testid={`link-${l.peer.name}`}>
                   <Td>
-                    <Mono>{rt.destination}</Mono>
+                    <NameLink to={`/routers/${l.peer.id}`}>{l.peer.name || l.peer.id.slice(0, 8)}</NameLink>
                   </Td>
                   <Td>
-                    <Mono>{rt.nexthop}</Mono>
+                    {l.network ? <NameLink to={`/networks/${l.network.id}`}>{l.network.name}</NameLink> : <Muted>—</Muted>} <Muted>{l.subnet.cidr}</Muted>{' '}
+                    {l.transit && <Tag color="grey">{t('rt.transit')}</Tag>}
                   </Td>
+                  <Td>
+                    <Mono>{l.localIp}</Mono>
+                  </Td>
+                  <Td>
+                    <Mono>{l.peerIp}</Mono>
+                  </Td>
+                  <Td>{routeList(l.routesOut)}</Td>
+                  <Td>{routeList(l.routesIn)}</Td>
                   <Td isActionCell>
-                    <Button variant="secondary" size="sm" onClick={() => setDialog({ removeRoute: rt })} data-testid={`remove-route-${rt.destination}`}>
-                      {t('common.remove')}
+                    <Button variant="secondary" size="sm" onClick={() => setDialog({ unlink: l })} data-testid={`unlink-${l.peer.name}`}>
+                      {t('rt.unlink')}
                     </Button>
                   </Td>
                 </Tr>
@@ -273,6 +349,7 @@ export function RouterDetails() {
           { key: 'general', title: t('common.general'), content: general },
           { key: 'interfaces', title: `${t('rt.tabInterfaces')} (${info?.interfaces.length ?? 0})`, content: interfaces },
           { key: 'routes', title: `${t('rt.tabRoutes')} (${r.routes.length})`, content: routes },
+          { key: 'links', title: `${t('rt.tabLinks')} (${links.length})`, content: linksTab },
           { key: 'gateway', title: t('rt.tabGateway'), content: gatewayTab },
           { key: 'fips', title: `${t('rt.tabFips')} (${info?.fips.length ?? 0})`, content: fipsTab },
         ]}
@@ -310,10 +387,12 @@ export function RouterDetails() {
           title={t('rt.removeRoute')}
           isOpen
           onClose={() => setDialog(null)}
-          onConfirm={() => saveRoutes.mutateAsync(r.routes.filter((x) => x !== dialog.removeRoute))}
+          onConfirm={() => routeChange.mutateAsync({ change: 'remove', routes: [dialog.removeRoute] })}
           items={[`${dialog.removeRoute.destination} → ${dialog.removeRoute.nexthop}`]}
         />
       )}
+      {dialog === 'link' && <LinkRouterDialog router={r} onClose={() => setDialog(null)} />}
+      {typeof dialog === 'object' && dialog && 'unlink' in dialog && <UnlinkDialog router={r} link={dialog.unlink} onClose={() => setDialog(null)} />}
     </>
   );
 }

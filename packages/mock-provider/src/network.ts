@@ -6,7 +6,10 @@
 // adds via the gateway, and a default route cannot go with a gateway; a
 // gateway without address gets the first free one (the same network again
 // keeps the current address). An interface used by floating IPs or routing
-// load balancer members to another subnet cannot be removed.
+// load balancer members to another subnet cannot be removed. A subnet is
+// connected by subnet_id to one router, its gateway router; other routers join
+// it by port_id (a transit network), one port per router and subnet. Removing
+// an interface deletes its port, also one the user made and added by port_id.
 //
 // Provider 1.3.1: a port has status (ACTIVE when enabled and bound) apart from
 // admin_state_up; ports created before their network's subnet get an address
@@ -19,6 +22,14 @@
 // address of the port (fixed_ip_address, required with several), one per
 // address, and a port update that drops that address answers 400 as in Neutron.
 //
+// Routes (provider 1.6.0, docs/specs/extraroutes.md of the provider): a set of
+// (destination, nexthop) pairs, so one destination may have several nexthops
+// (ECMP); stored normalized (a destination without prefix is a host route,
+// addresses in canonical spelling); a destination and nexthop of different IP
+// versions answer 400. add_extraroutes adds the missing pairs and
+// remove_extraroutes removes exact matches, both answering the router; the
+// scenario "provider-1.5" does not list extraroute-atomic and answers them 404.
+//
 // OVN metadata service (provider 1.3.0): a network with ovn_metadata_enabled
 // has a hidden metadata port whose IP is taken: a port or VIP asking for it
 // gets "already in use" / "already allocated", as from the provider.
@@ -29,9 +40,13 @@ import {
   formatIp,
   ipKey,
   isValidMac,
+  mergeRoutes,
   nextFreeIp,
+  normalizeRoute,
   parseCidr,
   parseIp,
+  sameRoute,
+  withoutRoutes,
   type FloatingIp,
   type Network,
   type Port,
@@ -201,6 +216,20 @@ function routerPorts(s: Session, routerId: string): PortRec[] {
 
 function gatewayPort(s: Session, routerId: string): PortRec | undefined {
   return [...s.ports.values()].find((p) => p.device_id === routerId && p.device_owner === 'network:router_gateway');
+}
+
+/**
+ * The router a subnet was connected to by subnet_id: the provider records it
+ * as the subnet's gateway router. Other routers may have ports on the subnet
+ * (a transit network), added by port_id.
+ */
+function gatewayRouterOfSubnet(s: Session, subnetId: string): Router | undefined {
+  const p = [...s.ports.values()].find((x) => x.internal && x.device_owner === 'network:router_interface' && x.fixed_ips.some((f) => f.subnet_id === subnetId));
+  return p ? s.routers.get(p.device_id ?? '') : undefined;
+}
+
+function routerHasPortOn(s: Session, routerId: string, subnetId: string): boolean {
+  return routerPorts(s, routerId).some((p) => p.fixed_ips.some((f) => f.subnet_id === subnetId));
 }
 
 function routerOfSubnet(s: Session, subnetId: string): Router | undefined {
@@ -393,16 +422,9 @@ export const networkHandlers: Record<string, Handler> = {
     status: 200,
     body: { versions: [{ id: 'v2.0', status: 'CURRENT', links: [{ href: 'http://localhost:9696/v2.0', rel: 'self' }] }] },
   }),
-  listExtensions: () => ({
-    status: 200,
-    body: {
-      extensions: [
-        { alias: 'extraroute', name: 'Neutron Extra Route', description: 'Extra routes configuration for L3 router', updated: '2013-02-01T10:00:00-00:00', links: [] },
-      ],
-    },
-  }),
-  showExtension: (_s, r) => {
-    if (r.params.alias !== 'extraroute') throw new HttpError(404, `Extension ${r.params.alias} is not supported`);
+  listExtensions: (s) => ({ status: 200, body: { extensions: extensions(s) } }),
+  showExtension: (s, r) => {
+    if (!extensions(s).some((x) => x.alias === r.params.alias)) throw new HttpError(404, `Extension ${r.params.alias} is not supported`);
     return { status: 200 };
   },
   getTechDump: (s) => ({
@@ -634,8 +656,7 @@ export const networkHandlers: Record<string, Handler> = {
       external_gateway_info: null,
       routes: [],
     };
-    validateRoutes(b.routes ?? [], !!b.external_gateway_info);
-    router.routes = b.routes ?? [];
+    router.routes = validateRoutes(b.routes ?? [], !!b.external_gateway_info);
     router.status = router.admin_state_up ? 'ACTIVE' : 'INACTIVE';
     s.routers.set(router.id, router);
     try {
@@ -655,12 +676,21 @@ export const networkHandlers: Record<string, Handler> = {
     router.status = router.admin_state_up ? 'ACTIVE' : 'INACTIVE';
     const gwInfo = b.external_gateway_info && Object.keys(b.external_gateway_info).length ? b.external_gateway_info : null;
     const clearGw = 'external_gateway_info' in b && !gwInfo;
-    if (b.routes !== undefined) {
-      validateRoutes(b.routes, !!gwInfo || (!clearGw && !!router.external_gateway_info));
-      router.routes = b.routes;
-    }
+    if (b.routes !== undefined) router.routes = validateRoutes(b.routes, !!gwInfo || (!clearGw && !!router.external_gateway_info));
     if (gwInfo) setGateway(s, router, gwInfo);
     if (clearGw) clearGateway(s, router);
+    return { status: 200, body: { router } };
+  },
+  addExtraRoutes: (s, r) => {
+    if (!s.atomicRoutes) throw new HttpError(404, `Incorrect path: /routers/${r.params.router_id}/add_extraroutes`);
+    const router = get(s.routers, r.params.router_id, 'Router');
+    router.routes = mergeRoutes(router.routes, validateRoutes(r.body.router.routes, !!router.external_gateway_info));
+    return { status: 200, body: { router } };
+  },
+  removeExtraRoutes: (s, r) => {
+    if (!s.atomicRoutes) throw new HttpError(404, `Incorrect path: /routers/${r.params.router_id}/remove_extraroutes`);
+    const router = get(s.routers, r.params.router_id, 'Router');
+    router.routes = withoutRoutes(router.routes, validateRoutes(r.body.router.routes, false));
     return { status: 200, body: { router } };
   },
   deleteRouter: (s, r) => {
@@ -681,8 +711,10 @@ export const networkHandlers: Record<string, Handler> = {
     if (b.subnet_id) {
       subnet = get(s.subnets, b.subnet_id, 'Subnet');
       if (!subnet.gateway_ip) throw new HttpError(400, `Subnet ${subnet.id} has no gateway, it cannot be connected to a router`);
-      const other = routerOfSubnet(s, subnet.id);
-      if (other) throw new HttpError(400, `Subnet ${subnet.id} is already connected to router ${other.id}`);
+      const other = gatewayRouterOfSubnet(s, subnet.id);
+      if (other?.id === router.id) throw new HttpError(400, `Can not add subnet ${subnet.id} to router ${router.id}. Subnet is already connected to this router`);
+      if (other) throw new HttpError(400, `Can not add subnet ${subnet.id} to router ${router.id}. Subnet is already connected to router ${other.id}`);
+      if (routerHasPortOn(s, router.id, subnet.id)) throw new HttpError(400, `Bad router request: Router already has a port on subnet ${subnet.id}`);
       port = newPort(s, {
         network_id: subnet.network_id,
         name: 'router_port',
@@ -693,12 +725,14 @@ export const networkHandlers: Record<string, Handler> = {
       });
     } else {
       port = get(s.ports, b.port_id, 'Port');
+      if (port.device_owner === 'network:router_interface' || port.device_owner === 'network:router_gateway') {
+        throw new HttpError(400, `Can not add ${port.id} to router. Port is already connected to a router`);
+      }
       if (port.fixed_ips.length > 1) throw new HttpError(400, `Unable to attach port ${port.id} to router ${router.id}: a router port can have only one fixed IP`);
       const f = port.fixed_ips[0];
       if (!f?.ip_address || !f.subnet_id) throw new HttpError(400, `Port ${port.id} has no IP address`);
       subnet = get(s.subnets, f.subnet_id, 'Subnet');
-      const other = routerOfSubnet(s, subnet.id);
-      if (other) throw new HttpError(400, `Subnet ${subnet.id} is already connected to router ${other.id}`);
+      if (routerHasPortOn(s, router.id, subnet.id)) throw new HttpError(400, `Bad router request: Router already has a port on subnet ${subnet.id}`);
       port.device_id = router.id;
       port.device_owner = 'network:router_interface';
     }
@@ -728,11 +762,7 @@ export const networkHandlers: Record<string, Handler> = {
       const subs = new Set([lb.vip_subnet_id, ...[...lb.pools.values()].flatMap((p) => [...p.members.values()].map((m) => m.subnet_id))]);
       if (subs.size > 1 && subs.has(subnetId)) throw new HttpError(409, `Load balancer ${lb.id} routes members through interface ${port.id}`);
     }
-    if (port.internal) s.ports.delete(port.id);
-    else {
-      delete port.device_id;
-      delete port.device_owner;
-    }
+    s.ports.delete(port.id);
     return { status: 200, body: { id: router.id, network_id: port.network_id, port_id: port.id, subnet_id: subnetId, subnet_ids: [subnetId], tenant_id: TENANT_ID } };
   },
 
@@ -859,13 +889,28 @@ export const networkHandlers: Record<string, Handler> = {
   },
 };
 
+function extensions(s: Session) {
+  const ext = (alias: string, name: string, description: string) => ({ alias, name, description, updated: '2013-02-01T10:00:00-00:00', links: [] });
+  return [
+    ext('extraroute', 'Neutron Extra Route', 'Extra routes configuration for L3 router'),
+    ...(s.atomicRoutes ? [ext('extraroute-atomic', 'Atomically add/remove extra routes', 'Atomically add/remove extra routes')] : []),
+  ];
+}
+
+/** The routes normalized as the provider stores them, without duplicates; 400 for an invalid one. */
 function validateRoutes(routes: { destination: string; nexthop: string }[], hasGateway: boolean) {
-  for (const rt of routes) {
+  const out: { destination: string; nexthop: string }[] = [];
+  for (const raw of routes) {
+    const rt = normalizeRoute(raw);
     const c = parseCidr(rt.destination);
-    if (!c) throw new HttpError(400, `Invalid destination ${rt.destination}`);
-    if (!parseIp(rt.nexthop)) throw new HttpError(400, `Invalid nexthop ${rt.nexthop}`);
+    if (!c) throw new HttpError(400, `Invalid destination ${raw.destination}`);
+    const hop = parseIp(rt.nexthop);
+    if (!hop) throw new HttpError(400, `Invalid nexthop ${raw.nexthop}`);
+    if (hop.version !== c.version) throw new HttpError(400, `Destination ${raw.destination} and nexthop ${raw.nexthop} are of different IP versions`);
     if (hasGateway && c.prefix === 0) throw new HttpError(400, 'A default route cannot be combined with an external gateway');
+    if (!out.some((x) => sameRoute(x, rt))) out.push(rt);
   }
+  return out;
 }
 
  

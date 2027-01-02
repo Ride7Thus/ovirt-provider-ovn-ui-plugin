@@ -19,6 +19,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useApi } from '../app/auth';
 import { useCapabilities } from '../app/capabilities';
+import { useExtensions } from '../app/data';
 import { PageHeader } from '../components/PageHeader';
 import { ErrorAlert, Loading } from '../components/States';
 import { useT } from '../i18n';
@@ -60,7 +61,7 @@ export function ProviderInfo() {
     enabled: caps.data?.lb === true,
     queryFn: async () => (await api.lb.GET('/')).data!,
   });
-  const extensions = useQuery({ queryKey: ['network', 'extensions'], queryFn: async () => (await api.network.GET('/extensions')).data!.extensions });
+  const extensions = useExtensions();
 
   const [checked, setChecked] = useState<{ alias: string; ok: boolean } | null>(null);
   const check = useMutation({

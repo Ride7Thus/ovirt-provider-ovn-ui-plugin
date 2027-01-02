@@ -7,11 +7,15 @@
 // device_id = vNIC id; the vNIC ids derive from the VM id, so that the other
 // seeded ids stay as they were), the port "reserved-vip" without VM, floating IPs and the
 // load balancers of lb.ts.
+//
+// The others are the default one with a difference: "no-lb" without the load
+// balancer API, "no-gateway-chassis" without a gateway chassis, "provider-1.5"
+// without extraroute-atomic (routes only through PUT /routers/{id}).
 import { networkHandlers as N } from './network';
 import { seedLoadBalancers } from './lb';
 import type { Session } from './state';
 
-export const SCENARIOS = ['default', 'empty', 'no-lb', 'no-gateway-chassis'] as const;
+export const SCENARIOS = ['default', 'empty', 'no-lb', 'no-gateway-chassis', 'provider-1.5'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
  
@@ -24,6 +28,7 @@ export function seed(s: Session, scenario: string): void {
   if (scenario === 'empty') return;
   if (scenario === 'no-lb') s.lbEnabled = false;
   if (scenario === 'no-gateway-chassis') s.gatewayChassis = false;
+  if (scenario === 'provider-1.5') s.atomicRoutes = false;
   seedDefault(s);
 }
 
