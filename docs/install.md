@@ -10,7 +10,9 @@ port and choosing the address of a floating IP (`fixed_ip_address`) need
 rest of the UI works with them. DNS names of ports (the DNS domain of a
 network, the DNS name of a port) are shown only when the provider lists the
 `dns-integration` extension: a provider with DNS support and
-`[NETWORK] ovn-dns-enabled = true`.
+`[NETWORK] ovn-dns-enabled = true`. Names resolve fully only on EL9 or later
+hosts with ovn-controller 24.03 or later; EL8 hosts can not have it (see the
+provider's README).
 
 ## Packages
 
