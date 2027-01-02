@@ -1,15 +1,16 @@
-// Dialogs of the load balancer pages: edit the load balancer; create and edit
-// listeners, pools, members (one, or replace all) and health monitors; remove
-// a child resource.
+// Dialogs of the load balancer pages: edit the load balancer and the DNS name
+// of its VIP port; create and edit listeners, pools, members (one, or replace
+// all) and health monitors; remove a child resource.
 import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, TextInput } from '@patternfly/react-core';
 import { MinusCircleIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
 import { useState } from 'react';
 import { cidrContains, parseCidr, parseIp, type HealthMonitor, type Listener, type LoadBalancer, type Member, type Pool } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
-import { useApiMutation } from '../../app/data';
+import { useApiMutation, useDnsAvailable } from '../../app/data';
 import { ConfirmRemove, FormModal } from '../../components/Dialogs';
 import { useT, type T } from '../../i18n';
+import { DnsNameField, dnsNameInputError, normalizeDnsName } from '../ports/DnsName';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 import { hmTypeFor, LB_INVALIDATE, useLbCtx } from './lbCtx';
 
@@ -25,30 +26,54 @@ export function NumField({ id, label, value, onChange, error, help, isRequired, 
 const rangeErr = (v: string, min: number, max: number, t: T, required = true) =>
   (!v && required) || (v && (Number(v) < min || Number(v) > max)) ? t('lb.errRange', { min, max }) : undefined;
 
+/**
+ * Name, description, enabled, and the DNS name of the VIP port (dns-integration):
+ * the load balancer has no such attribute, so a changed name is a PUT of the
+ * VIP port, sent first so that a refused name changes nothing.
+ */
 export function LbEditDialog({ lb, onClose }: { lb: LoadBalancer; onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
+  const ctx = useLbCtx();
+  const dnsAvailable = useDnsAvailable();
+  const vipPort = ctx.ports.data?.find((p) => p.id === lb.vip_port_id);
+  const domain = ctx.networks.get(lb.vip_network_id)?.dns_domain;
   const [name, setName] = useState(lb.name);
   const [description, setDescription] = useState(lb.description);
   const [enabled, setEnabled] = useState(lb.admin_state_up);
+  const [dnsName, setDnsName] = useState(vipPort?.dns_name ?? '');
+  const dnsChanged = dnsAvailable && !!vipPort && normalizeDnsName(dnsName) !== (vipPort.dns_name ?? '');
   const save = useApiMutation(
-    async () =>
-      (
+    async () => {
+      if (dnsChanged) {
+        await api.network.PUT('/ports/{port_id}', { params: { path: { port_id: lb.vip_port_id } }, body: { port: { dns_name: normalizeDnsName(dnsName) } } });
+      }
+      return (
         await api.lb.PUT('/lbaas/loadbalancers/{loadbalancer_id}', {
           params: { path: { loadbalancer_id: lb.id } },
           body: { loadbalancer: { name: name.trim(), description: description.trim(), admin_state_up: enabled } },
         })
-      ).data!.loadbalancer,
+      ).data!.loadbalancer;
+    },
     { invalidate: LB_INVALIDATE, success: (_a, x) => t('common.updated', { kind: t('kind.lb'), name: x.name }) },
   );
   return (
-    <FormModal id="lb-edit" title={t('lb.editTitle')} isOpen onClose={onClose} onSubmit={() => save.mutateAsync(undefined)} variant="small">
+    <FormModal
+      id="lb-edit"
+      title={t('lb.editTitle')}
+      isOpen
+      onClose={onClose}
+      onSubmit={() => save.mutateAsync(undefined)}
+      canSubmit={!(dnsAvailable && dnsNameInputError(dnsName, domain))}
+      variant="small"
+    >
       <FormGroup label={t('common.name')} fieldId="lb-name">
         <TextInput id="lb-name" value={name} onChange={(_e, v) => setName(v)} />
       </FormGroup>
       <FormGroup label={t('sg.description')} fieldId="lb-description">
         <TextInput id="lb-description" value={description} onChange={(_e, v) => setDescription(v)} />
       </FormGroup>
+      {dnsAvailable && vipPort && <DnsNameField id="lb-dns-name" value={dnsName} onChange={setDnsName} domain={domain} help={t('lb.dnsNameHelp')} placeholder="web" />}
       <FormGroup fieldId="lb-enabled">
         <Checkbox id="lb-enabled" label={t('lb.enabled')} isChecked={enabled} onChange={(_e, v) => setEnabled(v)} />
       </FormGroup>

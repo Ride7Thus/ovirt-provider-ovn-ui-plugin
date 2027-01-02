@@ -34,6 +34,10 @@
 // has a hidden metadata port whose IP is taken: a port or VIP asking for it
 // gets "already in use" / "already allocated", as from the provider.
 //
+// Ports of a load balancer (VIP, health check): an update that changes their
+// fixed_ips or MAC answers 409, as from the provider; the other attributes,
+// the DNS name of the VIP included, can be changed.
+//
 // Service proxy (provider 1.6.0): ovn_service_proxy_enabled is kept and
 // refused with a physical network, as by the provider; its port is not
 // modeled, so ovn_service_proxy_ip and ovn_service_proxy_port stay null.
@@ -655,6 +659,10 @@ export const networkHandlers: Record<string, Handler> = {
     const b = r.body.port ?? {};
     if (b.network_id !== undefined && b.network_id !== p.network_id) throw new HttpError(500, 'Changing the network of a port is not supported');
     const dnsName = validDnsName(s, b, p.network_id);
+    const lbPort = p.device_owner === 'Octavia' || p.device_owner?.startsWith('ovn-lb-hm');
+    if (lbPort && (b.fixed_ips !== undefined || (b.mac_address !== undefined && b.mac_address !== p.mac_address))) {
+      throw new HttpError(409, `The addresses of port ${p.id} are used by a load balancer and can not be changed`);
+    }
     if (b.mac_address !== undefined) {
       if (!isValidMac(b.mac_address)) throw new HttpError(400, `Invalid MAC address ${b.mac_address}`);
       p.mac_address = b.mac_address;

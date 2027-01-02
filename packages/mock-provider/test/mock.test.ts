@@ -217,6 +217,14 @@ describe('mock provider', () => {
     expect(outside.body.error.message).toMatch(/dns_domain of the network, 'prod.example.org.'/);
     const renamed = (await call('PUT', `/network/v2.0/ports/${web01.id}`, { port: { dns_name: 'WWW' } })).body.port;
     expect(renamed.dns_assignment[0].fqdn).toBe('www.prod.example.org.');
+
+    const lb = (await call('GET', '/lb/v2/lbaas/loadbalancers?name=web-lb')).body.loadbalancers[0];
+    const vip = (await call('GET', `/network/v2.0/ports/${lb.vip_port_id}`)).body.port;
+    expect(vip.dns_assignment).toEqual([{ hostname: 'web', ip_address: lb.vip_address, fqdn: 'web.prod.example.org.' }]);
+    const shop = (await call('PUT', `/network/v2.0/ports/${vip.id}`, { port: { dns_name: 'shop' } })).body.port;
+    expect(shop.dns_assignment[0].fqdn).toBe('shop.prod.example.org.');
+    const moved = await call('PUT', `/network/v2.0/ports/${vip.id}`, { port: { fixed_ips: [{ ip_address: '10.10.1.200' }] } });
+    expect([moved.status, moved.body.error.message]).toEqual([409, `The addresses of port ${vip.id} are used by a load balancer and can not be changed`]);
     const off = (await call('PUT', `/network/v2.0/networks/${web.id}`, { network: { dns_domain: null } })).body.network;
     expect(off.dns_domain).toBe('');
     expect((await call('GET', `/network/v2.0/ports/${web01.id}`)).body.port.dns_assignment[0].fqdn).toBe('www.openstacklocal.');

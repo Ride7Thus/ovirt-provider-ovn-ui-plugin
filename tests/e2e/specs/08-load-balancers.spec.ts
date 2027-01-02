@@ -277,6 +277,42 @@ test.describe('Load balancers', () => {
     await expect(page.getByTestId('fields').locator('[data-op-status="OFFLINE"]')).toHaveCount(1);
   });
 
+  test('DNS name of the VIP: shown and changed in Edit (dns-integration)', async ({ page, openApp }) => {
+    await openApp('/load-balancers', { scenario: 'dns' });
+    await openLb(page, 'web-lb');
+    await expect(page.getByTestId('lb-dns')).toContainText('web.prod.example.org.');
+    await shot(page, S, '32-details-dns');
+
+    await page.getByTestId('action-edit').click();
+    const e = dialog(page, 'lb-edit');
+    await expect(e.locator('#lb-dns-name')).toHaveValue('web');
+    await e.locator('#lb-dns-name').fill('shop.other.org.');
+    await expect(e).toContainText("equal to the dns_domain of the network, 'prod.example.org.'");
+    await expect(e.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '33-edit-dns-error');
+    await e.locator('#lb-dns-name').fill('Shop');
+    await e.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('lb-dns')).toContainText('shop.prod.example.org.');
+  });
+
+  test('DNS name of the VIP set in the wizard (dns-integration)', async ({ page, openApp }) => {
+    await openApp('/load-balancers', { scenario: 'dns' });
+    await page.getByTestId('action-new').click();
+    const w = page.getByTestId('lb-wizard');
+    await w.locator('#wiz-name').fill('api-lb');
+    await selectByText(w.locator('#wiz-subnet'), 'web-subnet');
+    await w.locator('#wiz-dns-name').fill('api_1');
+    await expect(w).toContainText("'api_1' not a valid PQDN or FQDN");
+    await expect(w.getByRole('button', { name: 'Next' })).toBeDisabled();
+    await w.locator('#wiz-dns-name').fill('api');
+    await shot(page, S, '34-wizard-dns');
+    for (let i = 0; i < 4; i++) await w.getByRole('button', { name: 'Next' }).click();
+    await expect(w.getByTestId('wiz-review-dns')).toContainText('"dns_name": "api"');
+    await w.getByRole('button', { name: 'Create' }).click();
+    await expect(page.getByTestId('page-title')).toHaveText('api-lb');
+    await expect(page.getByTestId('lb-dns')).toContainText('api.prod.example.org.');
+  });
+
   test('edit and remove (cascade)', async ({ page, openApp }) => {
     await openApp('/load-balancers');
     await selectRow(page, 'load-balancers', 'dns-lb');

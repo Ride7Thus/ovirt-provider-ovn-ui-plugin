@@ -3,7 +3,7 @@
 // The contract documents list filters in prose only, so filtered queries are
 // not typed.
 import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
-import { nextFreeIp, parseCidr, type EngineVm, type FloatingIp, type HealthMonitor, type Listener, type LoadBalancer, type Network, type Pool, type Port, type Router, type SecurityGroup, type Subnet } from '@ovn-ui/shared';
+import { DNS_EXTENSION, nextFreeIp, parseCidr, type EngineVm, type FloatingIp, type HealthMonitor, type Listener, type LoadBalancer, type Network, type Pool, type Port, type Router, type SecurityGroup, type Subnet } from '@ovn-ui/shared';
 import { useApi, useAuth } from './auth';
 import { useAutoRefresh } from './refresh';
 import { useNotify } from '../components/Notifications';
@@ -55,6 +55,11 @@ export function useExtensions() {
  */
 export function useAtomicRoutes(): boolean {
   return useExtensions().data?.some((x) => x.alias === 'extraroute-atomic') ?? false;
+}
+
+/** Whether networks and ports have DNS names (dns-integration, provider 1.6.0 with [NETWORK] ovn-dns-enabled). */
+export function useDnsAvailable(): boolean {
+  return useExtensions().data?.some((x) => x.alias === DNS_EXTENSION) ?? false;
 }
 
 export function useSecurityGroups() {

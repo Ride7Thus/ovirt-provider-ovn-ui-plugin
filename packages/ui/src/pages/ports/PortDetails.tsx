@@ -8,6 +8,7 @@ import { portOwner } from '../../app/describe';
 import { Mono, Muted, NameLink, Tag, UpDown, VmName, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
 import { useT } from '../../i18n';
+import { DnsName } from './DnsName';
 import { PortDialog } from './PortDialog';
 import { RemovePortDialog } from './Ports';
 import { usePortContext } from './usePortContext';
@@ -89,28 +90,7 @@ export function PortDetails() {
                             ],
                             [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>—</Muted>],
                             [t('port.mac'), p.mac_address ? <Mono key="mac">{p.mac_address}</Mono> : <Muted>—</Muted>],
-                            ...((p.dns_assignment
-                              ? [
-                                  [
-                                    t('port.dnsName'),
-                                    p.dns_name ? (
-                                      <span key="dns" data-testid="port-dns">
-                                        <Mono>{p.dns_name}</Mono>
-                                        {!net?.dns_domain ? <Muted> — {t('port.dnsNameNoDomain')}</Muted> : null}
-                                        {net?.dns_domain &&
-                                          p.dns_assignment.map((a) => (
-                                            <div key={a.ip_address}>
-                                              <Mono>{a.fqdn}</Mono>
-                                              <Muted> → {a.ip_address}</Muted>
-                                            </div>
-                                          ))}
-                                      </span>
-                                    ) : (
-                                      <Muted>—</Muted>
-                                    ),
-                                  ],
-                                ]
-                              : []) as [string, ReactNode][]),
+                            ...((p.dns_assignment ? [[t('port.dnsName'), <DnsName key="dns" port={p} network={net} />]] : []) as [string, ReactNode][]),
                             [
                               t('port.floatingIp'),
                               fips.length ? (
