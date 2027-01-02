@@ -8,6 +8,7 @@
 // Seed: a TCP 80/443 load balancer with a health monitor and all members up
 // (ONLINE), a UDP one without monitor (members NO_MONITOR) and a monitored one
 // with a member without running port (DEGRADED) and a floating IP on the VIP.
+// In the "dns" scenario the VIP port of web-lb has the DNS name "web".
 import { cidrContains, nextFreeIp, parseCidr, parseIp, type Subnet } from '@ovn-ui/shared';
 import { filterItems, networkHandlers, type Handler } from './network';
 import { HttpError, TENANT_ID, type PortRec, type Session } from './state';
@@ -784,7 +785,7 @@ export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
     const vm = [...s.vms.values()].find((v) => v.name === name)!;
     return [...s.ports.values()].find((p) => s.vmOf(p.device_id) === vm)!.fixed_ips[0].ip_address!;
   };
-  create(s, 'createLoadBalancer', {
+  const web = create(s, 'createLoadBalancer', {
     loadbalancer: {
       name: 'web-lb',
       description: 'Public web frontend',
@@ -815,7 +816,10 @@ export function seedLoadBalancers(s: Session, ctx: Record<string, any>): void {
         },
       ],
     },
-  });
+  }).loadbalancer;
+  if (s.dnsEnabled) {
+    networkHandlers.updatePort(s, { params: { port_id: web.vip_port_id }, query: {}, body: { port: { dns_name: 'web' } } });
+  }
   create(s, 'createLoadBalancer', {
     loadbalancer: {
       name: 'dns-lb',

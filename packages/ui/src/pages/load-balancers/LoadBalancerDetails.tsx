@@ -5,12 +5,13 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { HealthMonitor, Listener, LoadBalancer, Member, Pool } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
-import { lbKeys, useApiMutation, useLbStatus, useLoadBalancer, useMembers } from '../../app/data';
+import { lbKeys, useApiMutation, useDnsAvailable, useLbStatus, useLoadBalancer, useMembers } from '../../app/data';
 import { Mono, Muted, NameLink, Tag, VmName, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
 import { ResourceList, type Column } from '../../components/ResourceList';
 import { Loading } from '../../components/States';
 import { useT } from '../../i18n';
+import { DnsName } from '../ports/DnsName';
 import {
   FailoverDialog,
   HmDialog,
@@ -168,6 +169,7 @@ export function LoadBalancerDetails() {
   const navigate = useNavigate();
   const q = useLoadBalancer(id);
   const ctx = useLbCtx();
+  const dnsAvailable = useDnsAvailable();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [poolSel, setPoolSel] = useState<string>('');
   const lb = q.data;
@@ -195,6 +197,7 @@ export function LoadBalancerDetails() {
     return <DetailsPage basePath={`/load-balancers/${id}`} title={id} crumbs={[{ label: t('nav.loadBalancers'), to: '/load-balancers' }, { label: String(id) }]} isLoading={q.isLoading} notFound={!q.isLoading} tabs={[]} />;
   }
   const subnet = ctx.subnetMap.get(lb.vip_subnet_id);
+  const vipPort = ctx.ports.data?.find((p) => p.id === lb.vip_port_id);
   const fips = ctx.fipsOnVip(lb);
   const poolName = (pid: string | null | undefined) => (pid ? pools.find((p) => p.id === pid)?.name || pid.slice(0, 8) : undefined);
 
@@ -270,6 +273,7 @@ export function LoadBalancerDetails() {
             [t('lb.enabled'), <YesNo key="en" value={lb.admin_state_up} />],
             [t('sg.description'), lb.description || <Muted>—</Muted>],
             [t('lb.vipAddress'), <Mono key="vip">{lb.vip_address}</Mono>],
+            ...((dnsAvailable ? [[t('port.dnsName'), vipPort ? <DnsName key="dns" port={vipPort} network={ctx.networks.get(lb.vip_network_id)} testId="lb-dns" /> : <Muted>—</Muted>]] : []) as [string, ReactNode][]),
             [t('lb.vipSubnet'), subnet ? <NameLink key="s" to={`/subnets/${subnet.id}`}>{`${subnet.name || ''} (${subnet.cidr})`}</NameLink> : lb.vip_subnet_id],
             [t('lb.vipNetwork'), <NameLink key="n" to={`/networks/${lb.vip_network_id}`}>{ctx.networks.get(lb.vip_network_id)?.name ?? lb.vip_network_id}</NameLink>],
             [t('lb.vipPort'), <NameLink key="p" to={`/ports/${lb.vip_port_id}`}><Mono>{lb.vip_port_id.slice(0, 8)}</Mono></NameLink>],

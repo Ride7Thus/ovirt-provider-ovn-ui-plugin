@@ -440,6 +440,8 @@ export const ru: Partial<Record<MessageKey, string>> = {
   'lb.vipAuto': 'Ближайший свободный адрес подсети',
   'lb.vipStatic': 'Конкретный адрес',
   'lb.vipFip': 'Плавающий IP на VIP',
+  'lb.dnsNameHelp': 'DNS-имя порта VIP (web или полное имя в домене сети VIP): ВМ этой сети получают по нему адрес VIP.',
+  'lb.dnsNameFailed': 'Балансировщик создан, но DNS-имя {name} не назначено его порту VIP: {error}',
   'lb.listeners': 'Обработчики',
   'lb.pools': 'Пулы',
   'lb.members': 'Участники',

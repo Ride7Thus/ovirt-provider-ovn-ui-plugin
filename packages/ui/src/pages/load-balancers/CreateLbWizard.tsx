@@ -1,3 +1,8 @@
+// Create Load Balancer: one POST with the listener, pool, members and health
+// monitor. A DNS name (dns-integration) is not an attribute of a load
+// balancer: it is the dns_name of the VIP port, set by a PUT of that port
+// after the load balancer is created. If that PUT fails, the load balancer
+// stays and the error is reported; the name can be set again in Edit.
 import {
   Alert,
   Checkbox,
@@ -20,9 +25,11 @@ import {
 import { useState } from 'react';
 import { cidrContains, parseCidr, takenIpOf, type LoadBalancer, type LoadBalancerCreate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
-import { freeIpIn, useApiMutation } from '../../app/data';
+import { freeIpIn, useApiMutation, useDnsAvailable } from '../../app/data';
 import { rememberTakenIp, useTakenIps } from '../../app/takenIps';
+import { useNotify } from '../../components/Notifications';
 import { useT } from '../../i18n';
+import { DnsNameField, dnsNameInputError, normalizeDnsName } from '../ports/DnsName';
 import { fieldError, fieldHelp } from '../subnets/SubnetFields';
 import { NumField } from './LbDialogs';
 import { LbDraftScheme } from './LbDraftScheme';
@@ -34,7 +41,7 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
   const api = useApi();
   const ctx = useLbCtx();
   const subnets = [...(ctx.subnets.data ?? [])].sort((a, b) => (a.name ?? a.cidr).localeCompare(b.name ?? b.cidr));
-  const [d, setD] = useState({ name: '', description: '', subnetId: subnets[0]?.id ?? '', vipMode: 'auto' as 'auto' | 'static', vip: '' });
+  const [d, setD] = useState({ name: '', description: '', subnetId: subnets[0]?.id ?? '', vipMode: 'auto' as 'auto' | 'static', vip: '', dnsName: '' });
   const [l, setL] = useState({ enabled: true, name: '', protocol: 'TCP', port: '80' });
   const [p, setP] = useState({ enabled: true, name: '', memberPort: '80', members: [] as string[] });
   const [h, setH] = useState({ enabled: true, delay: '5', timeout: '3', retries: '3', retriesDown: '3' });
@@ -50,8 +57,13 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
   const used = new Set((ctx.ports.data ?? []).flatMap((x) => x.fixed_ips.map((f) => f.ip_address)).concat(subnet?.gateway_ip ? [subnet.gateway_ip] : []));
   const taken = useTakenIps(subnet?.network_id);
   const vip = d.vip.trim();
+  const dnsAvailable = useDnsAvailable();
+  const domain = subnet ? ctx.networks.get(subnet.network_id)?.dns_domain : undefined;
+  const dnsName = dnsAvailable ? normalizeDnsName(d.dnsName) : '';
+  const notify = useNotify();
 
   const errs = {
+    dnsName: dnsAvailable ? dnsNameInputError(d.dnsName, domain) : undefined,
     vip:
       d.vipMode === 'static'
         ? !subnet || !cidrContains(parseCidr(subnet.cidr)!, d.vip)
@@ -96,18 +108,31 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
     invalidate: LB_INVALIDATE,
     success: (_a, lb) => t('lb.created', { name: lb.name }),
   });
+  const nameVip = useApiMutation(
+    async (lb: LoadBalancer) => api.network.PUT('/ports/{port_id}', { params: { path: { port_id: lb.vip_port_id } }, body: { port: { dns_name: dnsName } } }),
+    { invalidate: LB_INVALIDATE },
+  );
 
   const submit = async () => {
     setError(null);
+    let lb: LoadBalancer;
     try {
-      const lb = await create.mutateAsync(undefined);
-      onClose();
-      onCreated?.(lb);
+      lb = await create.mutateAsync(undefined);
     } catch (e) {
       const ip = takenIpOf(e);
       if (ip && subnet && d.vipMode === 'static' && ip === vip) rememberTakenIp(subnet.network_id, ip);
       setError(e);
+      return;
     }
+    if (dnsName) {
+      try {
+        await nameVip.mutateAsync(lb);
+      } catch (e) {
+        notify.error(t('lb.dnsNameFailed', { name: dnsName, error: errorMessage(e) }));
+      }
+    }
+    onClose();
+    onCreated?.(lb);
   };
 
   const toggleMember = (id: string, on: boolean) => setP((x) => ({ ...x, members: on ? [...x.members, id] : x.members.filter((m) => m !== id) }));
@@ -121,7 +146,7 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
         height={560}
         data-testid="lb-wizard"
       >
-        <WizardStep name={t('lb.wizDetails')} id="wiz-details" footer={{ isNextDisabled: !d.subnetId || !!errs.vip, nextButtonText: t('lb.wizNext'), backButtonText: t('lb.wizBack'), cancelButtonText: t('common.cancel') }}>
+        <WizardStep name={t('lb.wizDetails')} id="wiz-details" footer={{ isNextDisabled: !d.subnetId || !!errs.vip || !!errs.dnsName, nextButtonText: t('lb.wizNext'), backButtonText: t('lb.wizBack'), cancelButtonText: t('common.cancel') }}>
           <Form isHorizontal>
             <FormGroup label={t('common.name')} fieldId="wiz-name">
               <TextInput id="wiz-name" value={d.name} onChange={(_e, v) => setD({ ...d, name: v })} />
@@ -146,6 +171,7 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
                 </div>
               )}
             </FormGroup>
+            {dnsAvailable && <DnsNameField id="wiz-dns-name" value={d.dnsName} onChange={(v) => setD({ ...d, dnsName: v })} domain={domain} help={t('lb.dnsNameHelp')} placeholder="web" />}
           </Form>
         </WizardStep>
         <WizardStep name={t('lb.wizListener')} id="wiz-listener" footer={{ isNextDisabled: !!errs.port, nextButtonText: t('lb.wizNext'), backButtonText: t('lb.wizBack'), cancelButtonText: t('common.cancel') }}>
@@ -230,9 +256,16 @@ export function CreateLbWizard({ onClose, onCreated }: { onClose: () => void; on
             </ToggleGroup>
           </div>
           {review === 'json' ? (
-            <CodeBlock>
-              <CodeBlockCode data-testid="wiz-review-json">{JSON.stringify({ loadbalancer: body() }, null, 2)}</CodeBlockCode>
-            </CodeBlock>
+            <>
+              <CodeBlock>
+                <CodeBlockCode data-testid="wiz-review-json">{JSON.stringify({ loadbalancer: body() }, null, 2)}</CodeBlockCode>
+              </CodeBlock>
+              {dnsName && (
+                <CodeBlock style={{ marginTop: 12 }}>
+                  <CodeBlockCode data-testid="wiz-review-dns">{`PUT /v2.0/ports/{vip_port_id}\n${JSON.stringify({ port: { dns_name: dnsName } }, null, 2)}`}</CodeBlockCode>
+                </CodeBlock>
+              )}
+            </>
           ) : (
             <LbDraftScheme body={body()} ctx={ctx} />
           )}

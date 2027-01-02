@@ -464,6 +464,8 @@ export const en = {
   'lb.vipAuto': 'Next free address of the subnet',
   'lb.vipStatic': 'Specific address',
   'lb.vipFip': 'Floating IP on the VIP',
+  'lb.dnsNameHelp': 'The DNS name of the VIP port (web, or a full name in the domain of the VIP network): VMs of that network resolve it to the VIP address.',
+  'lb.dnsNameFailed': 'The load balancer is created, but the DNS name {name} was not set on its VIP port: {error}',
   'lb.listeners': 'Listeners',
   'lb.pools': 'Pools',
   'lb.members': 'Members',
