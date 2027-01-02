@@ -187,6 +187,43 @@ describe('mock provider', () => {
     expect(r.body.error.message).toMatch(/Contract violation/);
   });
 
+  it('dns-integration is off by default, as in the provider', async () => {
+    const aliases = (await req('GET', '/network/v2.0/extensions')).body.extensions.map((e: { alias: string }) => e.alias);
+    expect(aliases).not.toContain('dns-integration');
+    const net = (await req('POST', '/network/v2.0/networks', { network: { name: 'no-dns', dns_domain: 'bad' } })).body.network;
+    expect(net.dns_domain).toBeUndefined();
+    const port = (await req('POST', '/network/v2.0/ports', { port: { network_id: net.id, dns_name: 'vm_1' } })).body.port;
+    expect([port.dns_name, port.dns_assignment]).toEqual([undefined, undefined]);
+  });
+
+  it('serves dns-integration in the dns scenario, as the provider', async () => {
+    const s = (await app.inject({ method: 'POST', url: '/__mock/sessions', payload: { scenario: 'dns' } })).json().token;
+    const call = async (method: string, url: string, body?: unknown) => {
+      const r = await app.inject({ method: method as 'GET', url, headers: { 'x-auth-token': s, 'content-type': 'application/json' }, payload: body === undefined ? undefined : JSON.stringify(body) });
+      return { status: r.statusCode, body: r.body ? r.json() : undefined };
+    };
+    const aliases = (await call('GET', '/network/v2.0/extensions')).body.extensions.map((e: { alias: string }) => e.alias);
+    expect(aliases).toContain('dns-integration');
+    expect((await call('GET', '/network/v2.0/extensions/dns-integration')).status).toBe(200);
+    const web = (await call('GET', '/network/v2.0/networks?name=web-tier')).body.networks[0];
+    expect(web.dns_domain).toBe('prod.example.org.');
+    const web01 = (await call('GET', '/network/v2.0/ports')).body.ports.find((p: { fixed_ips: { ip_address: string }[] }) => p.fixed_ips[0]?.ip_address === '10.10.1.2');
+    expect(web01.dns_assignment).toEqual([{ hostname: 'web-01', ip_address: '10.10.1.2', fqdn: 'web-01.prod.example.org.' }]);
+
+    const bad = await call('POST', '/network/v2.0/networks', { network: { name: 'd', dns_domain: 'example.org' } });
+    expect([bad.status, bad.body.error.message]).toEqual([400, "Invalid input for dns_domain. Reason: 'example.org' is not a FQDN."]);
+    const outside = await call('PUT', `/network/v2.0/ports/${web01.id}`, { port: { dns_name: 'x.other.org.' } });
+    expect(outside.status).toBe(400);
+    expect(outside.body.error.message).toMatch(/dns_domain of the network, 'prod.example.org.'/);
+    const renamed = (await call('PUT', `/network/v2.0/ports/${web01.id}`, { port: { dns_name: 'WWW' } })).body.port;
+    expect(renamed.dns_assignment[0].fqdn).toBe('www.prod.example.org.');
+    const off = (await call('PUT', `/network/v2.0/networks/${web.id}`, { network: { dns_domain: null } })).body.network;
+    expect(off.dns_domain).toBe('');
+    expect((await call('GET', `/network/v2.0/ports/${web01.id}`)).body.port.dns_assignment[0].fqdn).toBe('www.openstacklocal.');
+    const calls = (await app.inject({ method: 'GET', url: '/__mock/calls' })).json();
+    expect(calls.violations.filter((v: { token: string }) => v.token === s)).toEqual([]);
+  });
+
   it('logs in through the identity API', async () => {
     const r = await app.inject({ method: 'POST', url: '/identity/v2.0/tokens', payload: { auth: { passwordCredentials: { username: 'admin@internal', password: 'x' } } } });
     expect(r.statusCode).toBe(200);

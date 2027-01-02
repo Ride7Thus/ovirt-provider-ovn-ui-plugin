@@ -1,6 +1,6 @@
 import { Alert, Button, Stack, StackItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { portIps, portIpv4s } from '@ovn-ui/shared';
 import { isServicePort, usePort } from '../../app/data';
@@ -89,6 +89,28 @@ export function PortDetails() {
                             ],
                             [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>—</Muted>],
                             [t('port.mac'), p.mac_address ? <Mono key="mac">{p.mac_address}</Mono> : <Muted>—</Muted>],
+                            ...((p.dns_assignment
+                              ? [
+                                  [
+                                    t('port.dnsName'),
+                                    p.dns_name ? (
+                                      <span key="dns" data-testid="port-dns">
+                                        <Mono>{p.dns_name}</Mono>
+                                        {!net?.dns_domain ? <Muted> — {t('port.dnsNameNoDomain')}</Muted> : null}
+                                        {net?.dns_domain &&
+                                          p.dns_assignment.map((a) => (
+                                            <div key={a.ip_address}>
+                                              <Mono>{a.fqdn}</Mono>
+                                              <Muted> → {a.ip_address}</Muted>
+                                            </div>
+                                          ))}
+                                      </span>
+                                    ) : (
+                                      <Muted>—</Muted>
+                                    ),
+                                  ],
+                                ]
+                              : []) as [string, ReactNode][]),
                             [
                               t('port.floatingIp'),
                               fips.length ? (

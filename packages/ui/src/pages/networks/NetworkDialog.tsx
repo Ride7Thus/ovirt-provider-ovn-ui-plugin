@@ -3,11 +3,15 @@
 // service (ovn_metadata_enabled) is always sent as shown, so the provider's
 // ovn-metadata-enabled-default does not apply to networks made here; it is not
 // available with a physical network (the provider answers 400).
+//
+// DNS names (the dns-integration extension, shown only when the provider
+// lists it): the switch with the domain sets dns_domain, '' turns it off.
+// Without the extension the provider ignores dns_domain, so it is not sent.
 import { Checkbox, FormGroup, FormSection, FormSelect, FormSelectOption, NumberInput, TextInput } from '@patternfly/react-core';
 import { useState } from 'react';
-import type { Network, NetworkCreate, NetworkUpdate } from '@ovn-ui/shared';
+import { DNS_EXTENSION, dnsDomainError, normalizeDnsDomain, type Network, type NetworkCreate, type NetworkUpdate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation } from '../../app/data';
+import { keys, useApiMutation, useExtensions } from '../../app/data';
 import { FormModal } from '../../components/Dialogs';
 import { useT } from '../../i18n';
 import { emptySubnet, fieldError, fieldHelp, SubnetFields, subnetBody, validateSubnet, type SubnetFormState } from '../subnets/SubnetFields';
@@ -23,6 +27,8 @@ interface State {
   vlan: string;
   withSubnet: boolean;
   subnet: SubnetFormState;
+  dns: boolean;
+  dnsDomain: string;
 }
 
 function fromNetwork(n?: Network): State {
@@ -37,6 +43,8 @@ function fromNetwork(n?: Network): State {
     vlan: n?.['provider:segmentation_id'] != null ? String(n['provider:segmentation_id']) : '',
     withSubnet: false,
     subnet: emptySubnet(),
+    dns: !!n?.dns_domain,
+    dnsDomain: n?.dns_domain?.replace(/\.$/, '') ?? '',
   };
 }
 
@@ -47,9 +55,13 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
   const [s, setS] = useState<State>(() => fromNetwork(network));
   const set = <K extends keyof State>(k: K, v: State[K]) => setS((x) => ({ ...x, [k]: v }));
   const isNew = !network;
+  const extensions = useExtensions();
+  const dnsAvailable = !!extensions.data?.some((e) => e.alias === DNS_EXTENSION);
+  const dnsDomain = normalizeDnsDomain(s.dnsDomain);
 
   const vlanNum = Number(s.vlan);
   const errors = {
+    dnsDomain: dnsAvailable && s.dns ? (dnsDomain ? dnsDomainError(dnsDomain) : 'required') : undefined,
     name: !s.name.trim() ? 'required' : undefined,
     mtu: s.mtu && (!/^\d+$/.test(s.mtu) || Number(s.mtu) < 68 || Number(s.mtu) > 65535) ? '68 – 65535' : undefined,
     physnet: s.physical && !s.physnet.trim() ? 'required' : undefined,
@@ -67,6 +79,7 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
         body['provider:physical_network'] = s.physnet.trim();
         if (s.type === 'vlan') body['provider:segmentation_id'] = vlanNum;
       }
+      if (dnsAvailable && (s.dns || !isNew)) body.dns_domain = s.dns ? dnsDomain : '';
       if (isNew) {
         const created = (await api.network.POST('/networks', { body: { network: body as NetworkCreate } })).data!.network;
         if (s.withSubnet) await api.network.POST('/subnets', { body: { subnet: subnetBody(s.subnet, created.id) } });
@@ -110,6 +123,26 @@ export function NetworkDialog({ network, onClose }: { network?: Network; onClose
           onChange={(_e, v) => set('metadata', v)}
         />
       </FormGroup>
+      {dnsAvailable && (
+        <>
+          <FormGroup fieldId="net-dns">
+            <Checkbox id="net-dns" label={t('net.dns')} description={t('net.dnsHelp')} isChecked={s.dns} onChange={(_e, v) => set('dns', v)} />
+          </FormGroup>
+          {s.dns && (
+            <FormGroup label={t('net.dnsDomain')} fieldId="net-dns-domain" isRequired>
+              <TextInput
+                id="net-dns-domain"
+                value={s.dnsDomain}
+                onChange={(_e, v) => set('dnsDomain', v)}
+                placeholder="prod.example.org"
+                validated={errors.dnsDomain && s.dnsDomain.trim() ? 'error' : 'default'}
+                style={{ maxWidth: 360 }}
+              />
+              {errors.dnsDomain && s.dnsDomain.trim() ? fieldError(errors.dnsDomain) : fieldHelp(t('net.dnsDomainHelp'))}
+            </FormGroup>
+          )}
+        </>
+      )}
       <FormGroup fieldId="net-physical">
         <Checkbox id="net-physical" label={t('net.physical')} isChecked={s.physical} onChange={(_e, v) => set('physical', v)} />
       </FormGroup>

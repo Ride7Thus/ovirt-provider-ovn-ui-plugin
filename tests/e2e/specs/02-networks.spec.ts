@@ -27,6 +27,7 @@ test.describe('Networks', () => {
     await page.getByTestId('action-new').click();
     const d = dialog(page, 'network');
     await expect(d).toBeVisible();
+    await expect(d.locator('#net-dns')).toHaveCount(0);
     await shot(page, S, '04-new-dialog');
 
     await d.locator('#net-name').fill('backup-vlan200');
@@ -167,5 +168,34 @@ test.describe('Networks', () => {
     await d.getByTestId('dialog-ok').click();
     await expect(page.getByTestId('fields')).toContainText('10.30.0.0/24');
     await expect(page.getByTestId('fields')).toContainText('10.30.0.1');
+  });
+
+  test('DNS names: a network with a DNS domain (dns-integration)', async ({ page, openApp }) => {
+    await openApp('/networks', { scenario: 'dns' });
+    await page.getByTestId('action-new').click();
+    const d = dialog(page, 'network');
+    await d.locator('#net-name').fill('lab-dns');
+    await d.locator('#net-dns').check();
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.locator('#net-dns-domain').fill('lab..example.org');
+    await expect(d).toContainText('Encountered an empty component');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '18-new-dialog-dns-error');
+    await d.locator('#net-dns-domain').fill('Lab.Example.ORG');
+    await expect(d.getByTestId('dialog-ok')).toBeEnabled();
+    await shot(page, S, '19-new-dialog-dns');
+    await d.getByTestId('dialog-ok').click();
+    await expect(d).toBeHidden();
+    await page.getByTestId('link-lab-dns').click();
+    await expect(page.getByTestId('fields')).toContainText('lab.example.org.');
+    await shot(page, S, '20-details-dns');
+
+    await page.getByTestId('action-edit').click();
+    await expect(d.locator('#net-dns')).toBeChecked();
+    await expect(d.locator('#net-dns-domain')).toHaveValue('lab.example.org');
+    await d.locator('#net-dns').uncheck();
+    await d.getByTestId('dialog-ok').click();
+    await expect(d).toBeHidden();
+    await expect(page.getByTestId('fields')).toContainText('Off');
   });
 });

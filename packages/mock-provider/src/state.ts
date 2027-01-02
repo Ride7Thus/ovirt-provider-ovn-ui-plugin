@@ -104,6 +104,8 @@ export class Session {
   lbEnabled = true;
   /** extraroute-atomic (provider 1.6.0): add_extraroutes and remove_extraroutes; 1.5.0 answers them with 404 */
   atomicRoutes = true;
+  /** [NETWORK] ovn-dns-enabled (provider 1.6.0): the dns-integration extension; off by default, as in the provider. */
+  dnsEnabled = false;
   private rnd: () => number;
   private clock: number;
 

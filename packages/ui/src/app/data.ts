@@ -56,6 +56,7 @@ export function useExtensions() {
 export function useAtomicRoutes(): boolean {
   return useExtensions().data?.some((x) => x.alias === 'extraroute-atomic') ?? false;
 }
+
 export function useSecurityGroups() {
   const api = useApi();
   return useList<SecurityGroup>(keys.securityGroups, async () => (await api.network.GET('/security-groups')).data!.security_groups);

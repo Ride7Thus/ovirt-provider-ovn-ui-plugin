@@ -33,10 +33,18 @@
 // OVN metadata service (provider 1.3.0): a network with ovn_metadata_enabled
 // has a hidden metadata port whose IP is taken: a port or VIP asking for it
 // gets "already in use" / "already allocated", as from the provider.
+//
+// Service proxy (provider 1.6.0): ovn_service_proxy_enabled is kept and
+// refused with a physical network, as by the provider; its port is not
+// modeled, so ovn_service_proxy_ip and ovn_service_proxy_port stay null.
 import {
   allocationPool,
   cidrContains,
   cidrLast,
+  dnsAssignment,
+  dnsDomainError,
+  dnsNameError,
+  DNS_EXTENSION,
   formatIp,
   ipKey,
   isValidMac,
@@ -351,10 +359,46 @@ function fipView(s: Session, f: FloatingIp): FloatingIp {
   };
 }
 
-function portView(p: PortRec): Port {
-  const { internal: _internal, up: _up, ...rest } = p;
+/**
+ * With dns-integration (provider option ovn-dns-enabled) a port shows
+ * dns_name ('' for none) and dns_assignment; without it neither.
+ */
+function portView(p: PortRec, s: Session): Port {
+  const { internal: _internal, up: _up, dns_name: dnsName, dns_assignment: _assignment, ...rest } = p;
   const router = p.device_owner === 'network:router_interface' || p.device_owner === 'network:router_gateway';
-  return { ...rest, ...(router ? { mac_address: 'router' } : {}), description: p.description ?? '', status: portStatus(p) };
+  const dns = s.dnsEnabled
+    ? {
+        dns_name: dnsName ?? '',
+        dns_assignment: dnsAssignment(
+          dnsName ?? '',
+          s.networks.get(p.network_id)?.dns_domain ?? '',
+          p.fixed_ips.map((f) => f.ip_address).filter((ip): ip is string => !!ip),
+        ),
+      }
+    : {};
+  return { ...rest, ...(router ? { mac_address: 'router' } : {}), description: p.description ?? '', status: portStatus(p), ...dns };
+}
+
+/** dns_domain or dns_name of a request as the provider takes it: undefined while dns-integration is off or when left out. */
+function dnsValue(s: Session, b: Record<string, unknown>, key: 'dns_domain' | 'dns_name'): string | undefined {
+  if (!s.dnsEnabled || !(key in b)) return undefined;
+  const v = b[key] ?? '';
+  if (typeof v !== 'string') throw new HttpError(400, `Invalid input for ${key}. Reason: '${String(v)}' is not a valid string.`);
+  return v.toLowerCase();
+}
+
+function validDnsDomain(s: Session, b: Record<string, unknown>): string | undefined {
+  const v = dnsValue(s, b, 'dns_domain');
+  const reason = v !== undefined ? dnsDomainError(v) : undefined;
+  if (reason) throw new HttpError(400, `Invalid input for dns_domain. Reason: ${reason}.`);
+  return v;
+}
+
+function validDnsName(s: Session, b: Record<string, unknown>, networkId: string): string | undefined {
+  const v = dnsValue(s, b, 'dns_name');
+  const reason = v !== undefined ? dnsNameError(v, s.networks.get(networkId)?.dns_domain ?? '') : undefined;
+  if (reason) throw new HttpError(400, `Invalid input for dns_name. Reason: ${reason}.`);
+  return v;
 }
 
 function validateProvider(b: Record<string, unknown>) {
@@ -379,6 +423,9 @@ function applyNetwork(net: Network, b: any, label = net.id) {
   if ((b.ovn_metadata_enabled ?? net.ovn_metadata_enabled) && b['provider:physical_network']) {
     throw new HttpError(400, `Network ${label} has a physical network (provider:physical_network): the OVN metadata service is not available on it`);
   }
+  if ((b.ovn_service_proxy_enabled ?? net.ovn_service_proxy_enabled) && b['provider:physical_network']) {
+    throw new HttpError(400, `Network ${label} has a physical network (provider:physical_network): the service proxy is not available on it`);
+  }
   if (b.admin_state_up === false) throw new HttpError(400, 'admin_state_up false is not supported for networks: an OVN logical switch can not be disabled');
   if (b.name !== undefined) net.name = b.name;
   if (b.description !== undefined) net.description = b.description;
@@ -386,6 +433,7 @@ function applyNetwork(net: Network, b: any, label = net.id) {
   if (b.mtu !== undefined) net.mtu = b.mtu;
   if (b.port_security_enabled !== undefined) net.port_security_enabled = b.port_security_enabled;
   if (b.ovn_metadata_enabled !== undefined) net.ovn_metadata_enabled = b.ovn_metadata_enabled;
+  if (b.ovn_service_proxy_enabled !== undefined) net.ovn_service_proxy_enabled = b.ovn_service_proxy_enabled;
   delete net['provider:network_type'];
   delete net['provider:physical_network'];
   delete net['provider:segmentation_id'];
@@ -431,7 +479,7 @@ export const networkHandlers: Record<string, Handler> = {
     status: 200,
     body: {
       networks: [...s.networks.values()],
-      ports: [...s.ports.values()].map(portView),
+      ports: [...s.ports.values()].map((p) => portView(p, s)),
       subnets: [...s.subnets.values()],
       routers: [...s.routers.values()],
     },
@@ -443,6 +491,7 @@ export const networkHandlers: Record<string, Handler> = {
     const b = r.body.network ?? {};
     if (!b.name) throw new HttpError(400, 'Network name is a required parameter');
     validateProvider(b);
+    const domain = validDnsDomain(s, b);
     const net: Network = {
       id: s.uuid(),
       name: b.name,
@@ -453,7 +502,11 @@ export const networkHandlers: Record<string, Handler> = {
       'router:external': false,
       port_security_enabled: false,
       ovn_metadata_enabled: false,
+      ovn_service_proxy_enabled: false,
+      ovn_service_proxy_ip: null,
+      ovn_service_proxy_port: null,
       mtu: DHCP_MTU,
+      ...(s.dnsEnabled ? { dns_domain: domain ?? '' } : {}),
     };
     applyNetwork(net, b, b.name);
     s.networks.set(net.id, net);
@@ -464,7 +517,9 @@ export const networkHandlers: Record<string, Handler> = {
     const net = get(s.networks, r.params.network_id, 'Network');
     const b = r.body.network ?? {};
     validateProvider(b);
+    const domain = validDnsDomain(s, b);
     applyNetwork(net, b);
+    if (domain !== undefined) net.dns_domain = domain;
     syncLocalnet(s, net);
     syncMetadata(s, net.id);
     return { status: 200, body: { network: net } };
@@ -562,11 +617,11 @@ export const networkHandlers: Record<string, Handler> = {
 
   listPorts: (s, r) => ({
     status: 200,
-    body: { ports: filterItems([...s.ports.values()], r.query).map(portView) },
+    body: { ports: filterItems([...s.ports.values()], r.query).map((p) => portView(p, s)) },
   }),
   showPort: (s, r) => {
     const p = get(s.ports, r.params.port_id, 'Port');
-    return { status: 200, body: { port: portView(p) } };
+    return { status: 200, body: { port: portView(p, s) } };
   },
   createPort: (s, r) => {
     const b = r.body.port ?? {};
@@ -578,6 +633,7 @@ export const networkHandlers: Record<string, Handler> = {
     let sgs: string[] = b.security_groups ?? [];
     if (portSec && !b.security_groups) sgs = [ensureDefaultSg(s).id];
     for (const g of sgs) if (!s.securityGroups.has(g)) throw new HttpError(404, `Security group ${g} does not exist`);
+    const dnsName = validDnsName(s, b, net.id);
     const p = newPort(s, {
       network_id: net.id,
       name: b.name ?? '',
@@ -590,13 +646,15 @@ export const networkHandlers: Record<string, Handler> = {
       ...(b.device_id !== undefined ? { device_id: b.device_id } : {}),
       ...(b.device_owner !== undefined ? { device_owner: b.device_owner } : {}),
       ...(b['binding:host_id'] !== undefined ? { 'binding:host_id': b['binding:host_id'] } : {}),
+      ...(dnsName ? { dns_name: dnsName } : {}),
     });
-    return { status: 201, body: { port: portView(p) } };
+    return { status: 201, body: { port: portView(p, s) } };
   },
   updatePort: (s, r) => {
     const p = get(s.ports, r.params.port_id, 'Port');
     const b = r.body.port ?? {};
     if (b.network_id !== undefined && b.network_id !== p.network_id) throw new HttpError(500, 'Changing the network of a port is not supported');
+    const dnsName = validDnsName(s, b, p.network_id);
     if (b.mac_address !== undefined) {
       if (!isValidMac(b.mac_address)) throw new HttpError(400, `Invalid MAC address ${b.mac_address}`);
       p.mac_address = b.mac_address;
@@ -626,7 +684,11 @@ export const networkHandlers: Record<string, Handler> = {
       for (const g of b.security_groups) if (!s.securityGroups.has(g)) throw new HttpError(404, `Security group ${g} does not exist`);
       p.security_groups = b.security_groups;
     }
-    return { status: 200, body: { port: portView(p) } };
+    if (dnsName !== undefined) {
+      if (dnsName) p.dns_name = dnsName;
+      else delete p.dns_name;
+    }
+    return { status: 200, body: { port: portView(p, s) } };
   },
   deletePort: (s, r) => {
     const p = get(s.ports, r.params.port_id, 'Port');
@@ -894,6 +956,7 @@ function extensions(s: Session) {
   return [
     ext('extraroute', 'Neutron Extra Route', 'Extra routes configuration for L3 router'),
     ...(s.atomicRoutes ? [ext('extraroute-atomic', 'Atomically add/remove extra routes', 'Atomically add/remove extra routes')] : []),
+    ...(s.dnsEnabled ? [ext(DNS_EXTENSION, 'DNS Integration', 'DNS Integration')] : []),
   ];
 }
 
