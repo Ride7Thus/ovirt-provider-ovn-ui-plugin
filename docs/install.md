@@ -7,7 +7,10 @@ and the network `ovn_metadata_enabled` of 1.3.x; with an older provider ports
 show as down and responses fall outside the contracts. Several fixed IPs on a
 port and choosing the address of a floating IP (`fixed_ip_address`) need
 1.5.0; 1.3.1 and 1.4.0 refuse a port with more than one address (400), the
-rest of the UI works with them.
+rest of the UI works with them. DNS names of ports (the DNS domain of a
+network, the DNS name of a port) are shown only when the provider lists the
+`dns-integration` extension: a provider with DNS support and
+`[NETWORK] ovn-dns-enabled = true`.
 
 ## Packages
 

@@ -12,12 +12,16 @@
 //
 // The security group list is filtered by name; the filter only hides groups,
 // a checked group stays checked, and the count of checked groups is shown.
+//
+// DNS name (the dns-integration extension, shown only when the provider
+// lists it): sent only when it changes, so an edit here does not reset a
+// name the engine or another client set.
 import { Alert, Button, Checkbox, FormGroup, FormSelect, FormSelectOption, Radio, SearchInput, TextInput } from '@patternfly/react-core';
 import { MinusCircleIcon, PlusCircleIcon } from '@patternfly/react-icons';
 import { useMemo, useState } from 'react';
-import { cidrContains, ipKey, isValidMac, parseCidr, portIps, takenIpOf, type Port, type PortCreate, type PortUpdate } from '@ovn-ui/shared';
+import { cidrContains, DNS_EXTENSION, dnsNameError, ipKey, isValidMac, parseCidr, portIps, takenIpOf, type Port, type PortCreate, type PortUpdate } from '@ovn-ui/shared';
 import { useApi } from '../../app/auth';
-import { keys, useApiMutation, useFloatingIps, useNetworks, usePorts, useSecurityGroups, useSubnets, useVms } from '../../app/data';
+import { keys, useApiMutation, useExtensions, useFloatingIps, useNetworks, usePorts, useSecurityGroups, useSubnets, useVms } from '../../app/data';
 import { rememberTakenIp, useTakenIps } from '../../app/takenIps';
 import { Muted } from '../../components/Bits';
 import { FormModal, ShownInField } from '../../components/Dialogs';
@@ -41,6 +45,7 @@ interface State {
   deviceId: string;
   deviceOwner: string;
   host: string;
+  dnsName: string;
 }
 
 export function PortDialog({ port, networkId, onClose }: { port?: Port; networkId?: string; onClose: () => void }) {
@@ -76,8 +81,11 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       deviceId: devId,
       deviceOwner: port?.device_owner ?? '',
       host: port?.['binding:host_id'] ?? '',
+      dnsName: port?.dns_name ?? '',
     };
   });
+  const extensions = useExtensions();
+  const dnsAvailable = !!extensions.data?.some((e) => e.alias === DNS_EXTENSION);
   const set = <K extends keyof State>(k: K, v: State[K]) => setS((x) => ({ ...x, [k]: v }));
 
   const netId = s.networkId || sortedNets[0]?.id || '';
@@ -115,6 +123,7 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
     extra: extraErrors.some(Boolean) ? 'x' : undefined,
     fip: lostFip ? t('port.errFipAddress', { ip: lostFip.fixed_ip_address!, fip: lostFip.floating_ip_address }) : undefined,
     mac: s.mac.trim() && !isValidMac(s.mac) ? t('port.errMac') : undefined,
+    dnsName: dnsAvailable ? dnsNameError(s.dnsName.trim().toLowerCase(), network?.dns_domain ?? '') : undefined,
     network: !netId ? 'required' : undefined,
   };
   const valid = !Object.values(errors).some(Boolean);
@@ -149,6 +158,8 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       if (s.deviceOwner.trim() || !isNew) body.device_owner = s.deviceOwner.trim();
       if (s.host.trim() || (!isNew && port['binding:host_id'])) body['binding:host_id'] = s.host.trim();
       if (s.mac.trim() && s.mac.trim() !== port?.mac_address) body.mac_address = s.mac.trim();
+      const dnsName = s.dnsName.trim().toLowerCase();
+      if (dnsAvailable && dnsName !== (port?.dns_name ?? '')) body.dns_name = dnsName;
       if (subnet) {
         const entry = (ip: string) => (ip.trim() ? { ip_address: ip.trim(), subnet_id: subnet.id } : { subnet_id: subnet.id });
         const entries = [entry(s.ipMode === 'static' ? s.ip : ''), ...s.extra.map(entry)];
@@ -196,6 +207,21 @@ export function PortDialog({ port, networkId, onClose }: { port?: Port; networkI
       <FormGroup label={t('common.name')} fieldId="port-name">
         <TextInput id="port-name" value={s.name} onChange={(_e, v) => set('name', v)} placeholder="nic1" />
       </FormGroup>
+      {dnsAvailable && (
+        <FormGroup label={t('port.dnsName')} fieldId="port-dns-name">
+          <TextInput
+            id="port-dns-name"
+            value={s.dnsName}
+            onChange={(_e, v) => set('dnsName', v)}
+            placeholder="vm1"
+            validated={errors.dnsName ? 'error' : 'default'}
+            style={{ maxWidth: 360 }}
+          />
+          {errors.dnsName
+            ? fieldError(errors.dnsName)
+            : fieldHelp(s.dnsName.trim() && !network?.dns_domain ? t('port.dnsNameNoDomain') : t('port.dnsNameHelp'))}
+        </FormGroup>
+      )}
       <FormGroup label={t('port.ip')} fieldId="port-ip" role="radiogroup">
         {!subnet ? (
           <Alert variant="info" isInline isPlain title={t('port.noSubnet')} />

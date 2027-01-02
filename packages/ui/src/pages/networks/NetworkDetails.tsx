@@ -1,8 +1,9 @@
 import { Alert, Button, EmptyState, EmptyStateActions, EmptyStateBody, EmptyStateFooter, EmptyStateHeader, Stack, StackItem } from '@patternfly/react-core';
 import { Table, Tbody, Td, Th, Thead, Tr } from '@patternfly/react-table';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { indexBy, routerInterfaces, useNetwork, usePorts, useRouters, useSubnets } from '../../app/data';
+import { DNS_EXTENSION } from '@ovn-ui/shared';
+import { indexBy, routerInterfaces, useExtensions, useNetwork, usePorts, useRouters, useSubnets } from '../../app/data';
 import { networkType } from '../../app/describe';
 import { Mono, Muted, NameLink, Tag, UpDown, UsageBar, YesNo } from '../../components/Bits';
 import { DetailsPage, Fields } from '../../components/Details';
@@ -35,6 +36,8 @@ export function NetworkDetails() {
   const attached = routerInterfaces(ports.data).filter((i) => i.networkId === id);
   const gatewayOf = (routers.data ?? []).filter((r) => r.external_gateway_info?.network_id === id);
   const title = n?.name ?? id;
+  const extensions = useExtensions();
+  const dnsAvailable = !!extensions.data?.some((e) => e.alias === DNS_EXTENSION);
 
   const generalTab = n && (
     <Fields
@@ -48,6 +51,7 @@ export function NetworkDetails() {
         [t('net.mtu'), n.mtu],
         [t('net.portSecurity'), <YesNo key="ps" value={n.port_security_enabled} />],
         [t('net.metadata'), <YesNo key="md" value={n.ovn_metadata_enabled} />],
+        ...(dnsAvailable ? ([[t('net.dnsDomain'), n.dns_domain ? <Mono key="dns">{n.dns_domain}</Mono> : <Muted>{t('net.dnsOff')}</Muted>]] as [string, ReactNode][]) : []),
         [t('net.subnet'), subnet ? <NameLink to={`/subnets/${subnet.id}`}>{`${subnet.name || subnet.id} (${subnet.cidr})`}</NameLink> : <Muted>{t('net.noSubnet')}</Muted>],
       ]}
     />

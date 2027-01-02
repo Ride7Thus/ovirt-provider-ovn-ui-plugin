@@ -1,7 +1,7 @@
 // Control of the mock provider from the tests.
 export const MOCK_URL = 'http://127.0.0.1:9000';
 
-export type Scenario = 'default' | 'empty' | 'no-lb' | 'no-gateway-chassis' | 'provider-1.5';
+export type Scenario = 'default' | 'empty' | 'no-lb' | 'no-gateway-chassis' | 'provider-1.5' | 'dns';
 
 export async function newSession(scenario: Scenario = 'default'): Promise<string> {
   const r = await fetch(`${MOCK_URL}/__mock/sessions`, {

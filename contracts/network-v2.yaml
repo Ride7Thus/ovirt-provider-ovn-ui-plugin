@@ -1196,7 +1196,7 @@ components:
 
     Network:
       type: object
-      required: [id, name, tenant_id, status, admin_state_up, router:external, port_security_enabled, ovn_metadata_enabled, mtu, description]
+      required: [id, name, tenant_id, status, admin_state_up, router:external, port_security_enabled, ovn_metadata_enabled, ovn_service_proxy_enabled, ovn_service_proxy_ip, ovn_service_proxy_port, mtu, description]
       properties:
         id:
           $ref: '#/components/schemas/Uuid'
@@ -1226,9 +1226,38 @@ components:
             Whether the VMs of the network get the metadata service of
             ovirt-ovn-metadata-agent at 169.254.169.254. false for networks
             created before the attribute existed. See docs/specs/metadata.md.
+        ovn_service_proxy_enabled:
+          type: boolean
+          description: |
+            Whether the network has a service proxy: an address in its IPv4
+            subnet where ovirt-ovn-metadata-agent forwards one TCP port to a
+            service outside of the network, reachable whatever the security
+            groups of the VMs allow. false unless a client set it. See
+            docs/specs/service_proxy.md.
+        ovn_service_proxy_ip:
+          type: [string, 'null']
+          format: ipv4
+          description: |
+            The address of the service proxy. null while the flag is off or
+            the network has no IPv4 subnet.
+        ovn_service_proxy_port:
+          type: [integer, 'null']
+          minimum: 1
+          maximum: 65535
+          description: |
+            The TCP port of the service proxy, the provider's
+            `ovn-service-proxy-port`. null whenever ovn_service_proxy_ip is.
         mtu:
           type: integer
           description: The MTU of the network, or the configured DHCP MTU when none is set.
+        dns_domain:
+          type: string
+          examples: ['example.org.', '']
+          description: |
+            The dns-integration extension, only present while the provider
+            lists it (`[NETWORK] ovn-dns-enabled`): the domain of the names
+            of the ports, in lower case with the final period; '' for none.
+            See docs/specs/dns.md.
         provider:network_type:
           type: string
           enum: [flat, vlan]
@@ -1284,6 +1313,21 @@ components:
             a physical network (400). When left out: unchanged on update, the
             provider's `ovn-metadata-enabled-default` on create (false for a
             network with a physical network).
+        ovn_service_proxy_enabled:
+          type: boolean
+          description: |
+            Turns the service proxy on or off. Not allowed together with a
+            physical network (400). When left out: unchanged on update, off
+            on create. ovn_service_proxy_ip and ovn_service_proxy_port are
+            read-only.
+        dns_domain:
+          type: [string, 'null']
+          examples: ['example.org.']
+          description: |
+            Turns the names of the ports of the network on in the DNS of OVN,
+            with this domain: a FQDN ending with a period, as validated by
+            Neutron (400 otherwise). '' or null turns them off. Ignored while
+            the provider does not list the dns-integration extension.
         provider:network_type:
           type: string
           enum: [flat, vlan]
@@ -1502,6 +1546,31 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Uuid'
+        dns_name:
+          type: string
+          examples: [vm1, '']
+          description: The dns-integration extension, only present while the
+            provider lists it; '' for none.
+        dns_assignment:
+          type: array
+          description: |
+            The dns-integration extension, only present while the provider
+            lists it: the names of each address of the port, as Neutron
+            gives them. Without a dns_name the hostname is `host-<address>`,
+            without a dns_domain of the network the domain is
+            `openstacklocal.`; only a port with a dns_name in a network with
+            a dns_domain is in the DNS of OVN.
+          items:
+            type: object
+            required: [hostname, ip_address, fqdn]
+            properties:
+              hostname:
+                type: string
+              ip_address:
+                $ref: '#/components/schemas/IpAddress'
+              fqdn:
+                type: string
+                examples: ['vm1.example.org.']
 
     PortUpdate:
       type: object
@@ -1551,6 +1620,15 @@ components:
             given by any spelling of its name (default, Default, DEFAULT, ...).
           items:
             type: string
+        dns_name:
+          type: [string, 'null']
+          examples: [vm1, 'vm1.example.org.']
+          description: |
+            The name of the port in the DNS of OVN, a PQDN or a FQDN in the
+            dns_domain of the network, as validated by Neutron (400
+            otherwise); '' or null removes it. Several ports may have one
+            name: it answers with all their addresses. Ignored while the
+            provider does not list the dns-integration extension.
 
     PortCreate:
       allOf:

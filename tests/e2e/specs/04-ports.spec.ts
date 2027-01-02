@@ -204,6 +204,34 @@ test.describe('Ports', () => {
     await shot(page, S, '11-details-security-groups');
   });
 
+  test('DNS names: the name of a port and its full names (dns-integration)', async ({ page, openApp }) => {
+    await openApp('/ports', { scenario: 'dns' });
+    await page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'web-01' }).getByRole('link').first().click();
+    await expect(page.getByTestId('port-dns')).toContainText('web-01.prod.example.org.');
+    await shot(page, S, '21-details-dns');
+
+    await page.getByTestId('action-edit').click();
+    const d = dialog(page, 'port');
+    await expect(d.locator('#port-dns-name')).toHaveValue('web-01');
+    await d.locator('#port-dns-name').fill('web.other.org.');
+    await expect(d).toContainText("equal to the dns_domain of the network, 'prod.example.org.'");
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await shot(page, S, '22-edit-dns-error');
+    await d.locator('#port-dns-name').fill('WWW');
+    await d.getByTestId('dialog-ok').click();
+    await expect(d).toBeHidden();
+    await expect(page.getByTestId('port-dns')).toContainText('www.prod.example.org.');
+  });
+
+  test('DNS names: a name in a network without a DNS domain is kept but not answered', async ({ page, openApp }) => {
+    await openApp('/ports', { scenario: 'dns' });
+    await page.getByTestId('list-ports').getByRole('row').filter({ hasText: 'db-01' }).getByRole('link').first().click();
+    await expect(page.getByTestId('port-dns')).toContainText('no DNS domain');
+    await page.getByTestId('action-edit').click();
+    await expect(dialog(page, 'port')).toContainText('the name is kept but not answered');
+    await shot(page, S, '23-edit-dns-no-domain');
+  });
+
   test('service port details', async ({ page, openApp }) => {
     await openApp('/ports');
     await page.getByLabel('Router / FIP / LB ports').check();

@@ -11,11 +11,14 @@
 // The others are the default one with a difference: "no-lb" without the load
 // balancer API, "no-gateway-chassis" without a gateway chassis, "provider-1.5"
 // without extraroute-atomic (routes only through PUT /routers/{id}).
+// "dns": the default with the dns-integration extension; web-tier has the
+// domain prod.example.org., and the engine gives the VM ports the VM name as
+// dns_name (in all networks, named in DNS only in web-tier).
 import { networkHandlers as N } from './network';
 import { seedLoadBalancers } from './lb';
 import type { Session } from './state';
 
-export const SCENARIOS = ['default', 'empty', 'no-lb', 'no-gateway-chassis', 'provider-1.5'] as const;
+export const SCENARIOS = ['default', 'empty', 'no-lb', 'no-gateway-chassis', 'provider-1.5', 'dns'] as const;
 export type Scenario = (typeof SCENARIOS)[number];
 
  
@@ -29,6 +32,7 @@ export function seed(s: Session, scenario: string): void {
   if (scenario === 'no-lb') s.lbEnabled = false;
   if (scenario === 'no-gateway-chassis') s.gatewayChassis = false;
   if (scenario === 'provider-1.5') s.atomicRoutes = false;
+  if (scenario === 'dns') s.dnsEnabled = true;
   seedDefault(s);
 }
 
@@ -47,7 +51,7 @@ function seedDefault(s: Session) {
   const ext2 = net(s, 'public-vlan100', { 'provider:network_type': 'vlan', 'provider:physical_network': 'physnet-dc', 'provider:segmentation_id': 100, mtu: 1500 });
   const ext2s = subnet(s, ext2.id, 'public-vlan100-subnet', '198.51.100.0/24', '198.51.100.1');
 
-  const web = net(s, 'web-tier', { port_security_enabled: true });
+  const web = net(s, 'web-tier', { port_security_enabled: true, ...(s.dnsEnabled ? { dns_domain: 'prod.example.org.' } : {}) });
   const webS = subnet(s, web.id, 'web-subnet', '10.10.1.0/24', '10.10.1.1', { dns_nameservers: ['10.10.0.53', '1.1.1.1'] });
   const app = net(s, 'app-tier', { port_security_enabled: true });
   const appS = subnet(s, app.id, 'app-subnet', '10.10.2.0/24', '10.10.2.1', { dns_nameservers: ['10.10.0.53'] });
@@ -103,6 +107,7 @@ function seedDefault(s: Session) {
           admin_state_up: true,
           ...(sg.length ? { security_groups: sg } : {}),
           ...(host ? { 'binding:host_id': host } : {}),
+          ...(s.dnsEnabled ? { dns_name: name } : {}),
         },
       }).port;
       s.ports.get(port.id)!.up = status === 'up';
