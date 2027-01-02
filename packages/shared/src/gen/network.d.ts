@@ -278,6 +278,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/routers/{router_id}/add_extraroutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                router_id: components["parameters"]["RouterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Add routes to a router (extraroute-atomic)
+         * @description Adds the routes to the router's routes instead of replacing them,
+         *     in one transaction, so concurrent requests do not lose each other's
+         *     routes. A route the router has already is accepted; a route to a
+         *     destination the router has via another nexthop is added beside it
+         *     (ECMP). As in an update of `routes`, a router with an external
+         *     gateway can not get a default route (400). The answer is the router.
+         */
+        put: operations["addExtraRoutes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/routers/{router_id}/remove_extraroutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                router_id: components["parameters"]["RouterId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Remove routes from a router (extraroute-atomic)
+         * @description Removes the router's routes that match a route sent exactly, its
+         *     destination and nexthop; a route the router does not have is
+         *     accepted. The default route of the external gateway is not one of
+         *     the routes and stays. The answer is the router.
+         */
+        put: operations["removeExtraRoutes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/floatingips": {
         parameters: {
             query?: never;
@@ -454,7 +506,10 @@ export interface components {
             rel: string;
         };
         Extension: {
-            /** @example extraroute */
+            /**
+             * @example extraroute
+             * @example extraroute-atomic
+             */
             alias: string;
             /** @example Neutron Extra Route */
             name: string;
@@ -738,6 +793,9 @@ export interface components {
             routes?: components["schemas"]["Route"][];
         };
         RouterCreate: components["schemas"]["RouterUpdate"];
+        ExtraRoutes: {
+            routes: components["schemas"]["Route"][];
+        };
         /** @description Exactly one of `subnet_id` and `port_id`. */
         RouterInterfaceAdd: {
             subnet_id?: components["schemas"]["Uuid"];
@@ -1575,6 +1633,52 @@ export interface operations {
             400: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    addExtraRoutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                router_id: components["parameters"]["RouterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    router: components["schemas"]["ExtraRoutes"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Router"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            default: components["responses"]["Error"];
+        };
+    };
+    removeExtraRoutes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                router_id: components["parameters"]["RouterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    router: components["schemas"]["ExtraRoutes"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Router"];
+            400: components["responses"]["Error"];
+            404: components["responses"]["Error"];
             default: components["responses"]["Error"];
         };
     };

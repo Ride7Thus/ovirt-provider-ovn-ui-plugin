@@ -548,6 +548,18 @@ body {
   user-select: none;
 }
 
+/* Add Route: next hops and destinations to pick, under their fields */
+.ovn-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+}
+.ovn-suggestions .pf-v5-c-label {
+  cursor: pointer;
+}
+
 /* LB wizard review: JSON | Scheme */
 .ovn-wiz-review-bar {
   display: flex;

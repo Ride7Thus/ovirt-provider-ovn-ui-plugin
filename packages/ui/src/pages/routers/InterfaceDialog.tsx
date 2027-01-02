@@ -9,7 +9,12 @@ import { fieldHelp } from '../subnets/SubnetFields';
 import { ROUTER_INVALIDATE } from './RouterDialog';
 import { useRouterInfo } from './routerCtx';
 
-/** add_router_interface by subnet (router takes the subnet's gateway IP) or by an existing port. */
+/**
+ * add_router_interface by subnet (router takes the subnet's gateway IP) or by
+ * an existing port. A port is offered when it has one address, belongs to no
+ * VM or device (it would become the router's) and the router has no interface
+ * on its subnet yet: another router may be there, as on a transit network.
+ */
 export function InterfaceDialog({ router, onClose }: { router: Router; onClose: () => void }) {
   const { t } = useT();
   const api = useApi();
@@ -25,10 +30,11 @@ export function InterfaceDialog({ router, onClose }: { router: Router; onClose: 
       const reason = !s.gateway_ip ? t('rt.ifNoGateway') : on ? t('rt.ifOnRouter', { name: routerName(on) }) : '';
       return { s, reason };
     });
+  const own = new Set(ctx.byRouter.get(router.id)?.interfaces.map((i) => i.subnet?.id) ?? []);
   const ports = (ctx.ports.data ?? []).filter((p) => {
     const f = p.fixed_ips[0];
     if (p.fixed_ips.length > 1) return false;
-    return !isServicePort(p) && f?.ip_address && f.subnet_id && !ctx.subnetRouter.has(f.subnet_id) && f.subnet_id !== gwSubnet;
+    return !isServicePort(p) && !p.device_id && f?.ip_address && f.subnet_id && !own.has(f.subnet_id) && f.subnet_id !== gwSubnet;
   });
   const firstFree = subnets.find((x) => !x.reason)?.s.id ?? '';
   const [mode, setMode] = useState<'subnet' | 'port'>('subnet');

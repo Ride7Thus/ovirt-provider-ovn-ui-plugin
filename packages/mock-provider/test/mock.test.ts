@@ -144,6 +144,37 @@ describe('mock provider', () => {
     expect(calls.violations).toEqual([]);
   });
 
+  it('provider 1.6.0: routes are pairs, changed atomically; provider-1.5 has no extraroute-atomic', async () => {
+    const msg = (r: { body: { error: { message: string } } }) => r.body.error.message;
+    const router = (await req('POST', '/network/v2.0/routers', { router: { name: 'ecmp' } })).body.router;
+    const url = (action: string) => `/network/v2.0/routers/${router.id}/${action}`;
+    const a = { destination: '10.50.0.0/24', nexthop: '10.99.0.2' };
+    const b = { destination: '10.50.0.0/24', nexthop: '10.99.0.3' };
+    let r = await req('PUT', url('add_extraroutes'), { router: { routes: [a, b, a] } });
+    expect([r.status, r.body.router.routes]).toEqual([200, [a, b]]);
+    r = await req('PUT', url('add_extraroutes'), { router: { routes: [{ destination: 'FD00:5::0/64', nexthop: 'FD00:9::0002' }, a] } });
+    expect(r.body.router.routes).toEqual([a, b, { destination: 'fd00:5::/64', nexthop: 'fd00:9::2' }]);
+    r = await req('PUT', url('remove_extraroutes'), { router: { routes: [a, { destination: 'fd00:5::/64', nexthop: 'fd00:9::2' }, { destination: '10.51.0.0/24', nexthop: '10.99.0.2' }] } });
+    expect(r.body.router.routes).toEqual([b]);
+    r = await req('PUT', url('add_extraroutes'), { router: { routes: [{ destination: '10.52.0.0/24', nexthop: 'fd00::1' }] } });
+    expect([r.status, msg(r)]).toEqual([400, 'Destination 10.52.0.0/24 and nexthop fd00::1 are of different IP versions']);
+    r = await req('PUT', `/network/v2.0/routers/${router.id}`, { router: { routes: [a, b, { destination: '10.60.0.5', nexthop: '10.99.0.4' }] } });
+    expect(r.body.router.routes).toEqual([a, b, { destination: '10.60.0.5/32', nexthop: '10.99.0.4' }]);
+    expect((await req('GET', '/network/v2.0/extensions')).body.extensions.map((x: { alias: string }) => x.alias)).toEqual(['extraroute', 'extraroute-atomic']);
+    expect((await req('GET', '/network/v2.0/extensions/extraroute-atomic')).status).toBe(200);
+    await req('DELETE', `/network/v2.0/routers/${router.id}`);
+
+    const old = (await app.inject({ method: 'POST', url: '/__mock/sessions', payload: { scenario: 'provider-1.5' } })).json().token;
+    const oldReq = async (method: string, path: string, body?: unknown) =>
+      app.inject({ method: method as 'GET', url: path, headers: { 'x-auth-token': old, 'content-type': 'application/json' }, payload: body === undefined ? undefined : JSON.stringify(body) });
+    const routers = (await oldReq('GET', '/network/v2.0/routers')).json().routers;
+    expect((await oldReq('PUT', `/network/v2.0/routers/${routers[0].id}/add_extraroutes`, { router: { routes: [a] } })).statusCode).toBe(404);
+    expect((await oldReq('GET', '/network/v2.0/extensions')).json().extensions.map((x: { alias: string }) => x.alias)).toEqual(['extraroute']);
+    expect((await oldReq('GET', '/network/v2.0/extensions/extraroute-atomic')).statusCode).toBe(404);
+    const calls = (await app.inject({ method: 'GET', url: '/__mock/calls' })).json();
+    expect(calls.violations).toEqual([]);
+  });
+
   it('enforces one subnet per network', async () => {
     const nets = (await req('GET', '/network/v2.0/networks?name=web-tier')).body.networks;
     const r = await req('POST', '/network/v2.0/subnets', { subnet: { network_id: nets[0].id, cidr: '10.99.0.0/24', ip_version: 4 } });

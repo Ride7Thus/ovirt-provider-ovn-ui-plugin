@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, selectByText, shot, test } from '../helpers/fixtures';
+import { dialog, expect, selectByText, shot, test } from '../helpers/fixtures';
 
 const S = '09-topology';
 
@@ -52,6 +52,22 @@ test.describe('Topology', () => {
     await tapNode(page, 'core-router');
     await expect(page.getByTestId('topology-panel')).toContainText('198.51.100.2');
     await shot(page, S, '04-router-selected');
+  });
+
+  test('link two routers from the router panel', async ({ page, openApp }) => {
+    await openApp('/topology');
+    await ready(page);
+    await tapNode(page, 'edge-router');
+    const panel = page.getByTestId('topology-panel');
+    await expect(panel).toContainText('Linked routers');
+    await panel.getByTestId('topo-link-router').click();
+    const d = dialog(page, 'link-router');
+    await selectByText(d.locator('#link-peer'), 'core-router');
+    await d.getByTestId('dialog-ok').click();
+    await expect(panel.getByTestId('topo-link-core-router')).toContainText('10.255.0.2', { timeout: 15_000 });
+    await ready(page);
+    expect(await visibleLabels(page)).toContain('transit-edge-router-core-router');
+    await shot(page, S, '13-routers-linked');
   });
 
   test('filters: one router, only with floating IP, without LBs and FIPs', async ({ page, openApp }) => {

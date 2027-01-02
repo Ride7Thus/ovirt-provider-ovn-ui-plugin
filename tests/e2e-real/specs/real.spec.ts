@@ -9,9 +9,13 @@
 // by port; a gateway without address gets the first free one; rename and
 // disable work in one PUT (provider-issues #13, #14); the metadata port of a
 // network takes the first free host address after the gateway (.2) and a port
-// asking for it gets "already in use".
+// asking for it gets "already in use"; a second router joins a subnet by port
+// (a transit network), and routes are added and removed one by one
+// (extraroute-atomic, provider 1.6.0), one destination with two next hops;
+// removing an interface deletes its port, also one added by port_id.
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../../e2e/helpers/fixtures';
+import { mockApi } from '../../e2e/helpers/mock';
 
 test.describe.configure({ mode: 'serial' });
 const id = Date.now().toString(36).slice(-4);
@@ -164,7 +168,7 @@ test('routers: interface, static route, gateway SNAT, disable', async ({ page, o
   await rd.locator('#route-nexthop').fill('10.78.0.254');
   await rd.getByTestId('dialog-ok').click();
   await expect(page.getByTestId('router-routes')).toContainText('192.168.50.0/24');
-  await page.getByTestId('remove-route-192.168.50.0/24').click();
+  await page.getByTestId('remove-route-192.168.50.0/24-10.78.0.254').click();
   await dialog(page, 'remove-route').getByTestId('dialog-ok').click();
   await expect(page.getByTestId('tab-content-routes')).toContainText('No static routes');
 
@@ -185,6 +189,57 @@ test('routers: interface, static route, gateway SNAT, disable', async ({ page, o
   await page.getByTestId('remove-if-10.78.0.1').click();
   await dialog(page, 'remove-interface').getByTestId('dialog-ok').click();
   await expect(page.getByTestId('router-interfaces')).not.toContainText('10.78.0.1');
+});
+
+test('router links: transit network, routes through it, ECMP, unlink', async ({ page, openApp }) => {
+  const token = await openApp('/routers');
+  const api = (method: string, path: string, body?: unknown) => mockApi(token, method, `/network/v2.0${path}`, body);
+  const net = (await api('POST', '/networks', { network: { name: n('far') } })).network;
+  const sub = (await api('POST', '/subnets', { subnet: { network_id: net.id, cidr: '10.79.0.0/24', ip_version: 4, gateway_ip: '10.79.0.1' } })).subnet;
+  const far = (await api('POST', '/routers', { router: { name: n('far-r') } })).router;
+  await api('PUT', `/routers/${far.id}/add_router_interface`, { subnet_id: sub.id });
+  await page.reload();
+
+  await page.getByTestId('link-edge-router').click();
+  await page.getByTestId('tab-links').click();
+  await page.getByTestId('link-router').click();
+  const d = dialog(page, 'link-router');
+  await selectByText(d.locator('#link-peer'), n('far-r'));
+  await d.locator('#link-cidr').fill('10.255.0.0/29');
+  await expect(d.getByTestId('link-route-edge-router-10.79.0.0/24')).toBeChecked();
+  await expect(d.getByTestId(`link-route-${n('far-r')}-10.10.1.0/24`)).toBeChecked();
+  await d.getByTestId('dialog-ok').click();
+  const row = page.getByTestId(`link-${n('far-r')}`);
+  await expect(row).toContainText('10.255.0.2');
+  await expect(row).toContainText('10.79.0.0/24');
+  await expect(row).toContainText('10.10.2.0/24');
+  await shot(page, '05-routers', '03-details-links');
+
+  await page.getByTestId('tab-routes').click();
+  await page.getByTestId('add-route').click();
+  const rd = dialog(page, 'route');
+  await rd.getByTestId('nexthop-10.255.0.2').click();
+  await rd.locator('#route-nexthop').fill('10.255.0.3');
+  await rd.locator('#route-destination').fill('10.79.0.0/24');
+  await expect(rd.getByTestId('route-ecmp')).toBeVisible();
+  await rd.getByTestId('dialog-ok').click();
+  await expect(page.getByTestId('router-routes').getByRole('row').filter({ hasText: '10.255.0.3' })).toContainText('ECMP');
+  await page.getByTestId('remove-route-10.79.0.0/24-10.255.0.3').click();
+  await dialog(page, 'remove-route').getByTestId('dialog-ok').click();
+  await expect(page.getByTestId('router-routes')).not.toContainText('10.255.0.3');
+  await expect(page.getByTestId('router-routes')).toContainText('10.255.0.2');
+
+  await page.getByTestId('tab-links').click();
+  await page.getByTestId(`unlink-${n('far-r')}`).click();
+  await dialog(page, 'unlink-router').getByTestId('dialog-ok').click();
+  await expect(page.getByTestId('toasts')).toContainText('unlinked');
+  await expect(page.getByTestId('tab-content-links')).toContainText('shares no subnet with another router');
+  expect((await api('GET', `/routers/${far.id}`)).router.routes).toEqual([]);
+  expect((await api('GET', '/networks')).networks.map((x: { name: string }) => x.name)).not.toContain(`transit-edge-router-${n('far-r')}`);
+
+  await api('PUT', `/routers/${far.id}/remove_router_interface`, { subnet_id: sub.id });
+  await api('DELETE', `/routers/${far.id}`);
+  await api('DELETE', `/networks/${net.id}`);
 });
 
 test('security groups: create, rules from a template, remove', async ({ page, openApp }) => {

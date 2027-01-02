@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { dialog, expect, selectByText, selectRow, shot, test } from '../helpers/fixtures';
-import { multiIpPort, newSession } from '../helpers/mock';
+import { injectFault, mockApi, multiIpPort, newSession } from '../helpers/mock';
 
 const S = '05-routers';
 
@@ -154,10 +154,134 @@ test.describe('Routers', () => {
     await d.getByTestId('dialog-ok').click();
     await expect(page.getByTestId('router-routes')).toContainText('172.16.0.0/16');
 
-    await page.getByTestId('remove-route-192.168.100.0/24').click();
+    await page.getByTestId('add-route').click();
+    await d.locator('#route-destination').fill('172.16.0.0/16');
+    await d.locator('#route-nexthop').fill('10.10.3.253');
+    await expect(d).toContainText('This route already exists');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.locator('#route-nexthop').fill('10.10.3.252');
+    await expect(d.getByTestId('route-ecmp')).toContainText('2 next hops (10.10.3.253, 10.10.3.252)');
+    await shot(page, S, '23-add-route-ecmp');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('router-routes').getByRole('row').filter({ hasText: '10.10.3.252' })).toContainText('ECMP');
+
+    await page.getByTestId('remove-route-192.168.100.0/24-10.10.3.254').click();
     await dialog(page, 'remove-route').getByTestId('dialog-ok').click();
     await expect(page.getByTestId('router-routes')).not.toContainText('192.168.100.0/24');
-    await expect(page.getByTestId('router-routes')).toContainText('172.16.0.0/16');
+    await page.getByTestId('remove-route-172.16.0.0/16-10.10.3.253').click();
+    await dialog(page, 'remove-route').getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('router-routes')).not.toContainText('10.10.3.253');
+    await expect(page.getByTestId('router-routes')).toContainText('10.10.3.252');
+    await expect(page.getByTestId('router-routes')).not.toContainText('ECMP');
+  });
+
+  test('link two routers through a new transit network, add a route through the link, unlink', async ({ page, openApp }) => {
+    const token = await openApp('/routers');
+    await openRouter(page, 'edge-router', 'links');
+    await expect(page.getByTestId('tab-content-links')).toContainText('shares no subnet with another router');
+    await page.getByTestId('link-router').click();
+    const d = dialog(page, 'link-router');
+    await selectByText(d.locator('#link-peer'), 'core-router');
+    await expect(d.locator('#link-name')).toHaveValue('transit-edge-router-core-router');
+    await expect(d.locator('#link-cidr')).toHaveValue('10.255.0.0/29');
+    await expect(d).toContainText('edge-router gets 10.255.0.1, core-router gets 10.255.0.2');
+    await expect(d.getByTestId('link-snat')).toHaveCount(0);
+    await d.locator('#link-cidr').fill('10.10.1.0/29');
+    await expect(d).toContainText('Overlaps subnet web-subnet (10.10.1.0/24)');
+    await expect(d.getByTestId('dialog-ok')).toBeDisabled();
+    await d.locator('#link-cidr').fill('10.255.0.0/29');
+    await expect(d.getByTestId('link-route-core-router-10.10.1.0/24')).toBeChecked();
+    await expect(d.getByTestId('link-route-core-router-10.10.2.0/24')).toBeChecked();
+    await d.getByTestId('link-route-edge-router-10.10.3.0/24').uncheck();
+    await shot(page, S, '24-link-dialog');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('toasts')).toContainText('Routers edge-router and core-router linked through transit-edge-router-core-router');
+    const row = page.getByTestId('link-core-router');
+    await expect(row).toContainText('10.255.0.1');
+    await expect(row).toContainText('10.255.0.2');
+    await expect(row).toContainText('transit');
+    await expect(row).toContainText('10.10.2.0/24');
+    await shot(page, S, '25-details-links');
+
+    const closeToast = page.getByTestId('toasts').getByRole('button');
+    while (await closeToast.count()) await closeToast.first().click();
+    await page.getByTestId('tab-routes').click();
+    await page.getByTestId('add-route').click();
+    const r = dialog(page, 'route');
+    await r.getByTestId('nexthop-10.255.0.2').click();
+    await expect(r.locator('#route-nexthop')).toHaveValue('10.255.0.2');
+    await r.getByTestId('destination-10.10.3.0/24').click();
+    await expect(r.locator('#route-destination')).toHaveValue('10.10.3.0/24');
+    await shot(page, S, '26-add-route-suggestions');
+    await r.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('router-routes').getByRole('row').filter({ hasText: '10.10.3.0/24' })).toContainText('core-router');
+    await shot(page, S, '27-routes-via');
+
+    await page.getByTestId('tab-links').click();
+    await page.getByTestId('unlink-core-router').click();
+    const u = dialog(page, 'unlink-router');
+    await expect(u).toContainText('route 10.10.3.0/24 → 10.255.0.2 of edge-router');
+    await expect(u).toContainText('route 10.10.1.0/24 → 10.255.0.1 of core-router');
+    await expect(u).toContainText('interface 10.255.0.2 of core-router');
+    await expect(u.locator('#unlink-network')).toBeChecked();
+    await shot(page, S, '28-unlink-confirm');
+    await u.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('toasts')).toContainText('Routers edge-router and core-router unlinked');
+    await expect(page.getByTestId('tab-content-links')).toContainText('shares no subnet with another router');
+    const nets = (await mockApi(token, 'GET', '/network/v2.0/networks')).networks;
+    expect(nets.map((n: { name: string }) => n.name)).not.toContain('transit-edge-router-core-router');
+    const routers = (await mockApi(token, 'GET', '/network/v2.0/routers')).routers;
+    expect(routers.flatMap((x: { routes: { nexthop: string }[] }) => x.routes.map((y) => y.nexthop)).filter((h: string) => h.startsWith('10.255.'))).toEqual([]);
+  });
+
+  test('link: a failed step undoes the others', async ({ page, openApp }) => {
+    const token = await openApp('/routers');
+    await injectFault(token, 'network:addExtraRoutes', 409, 'Injected conflict');
+    await openRouter(page, 'edge-router', 'links');
+    await page.getByTestId('link-router').click();
+    const d = dialog(page, 'link-router');
+    await expect(d.locator('#link-peer')).toHaveValue(/.+/);
+    await selectByText(d.locator('#link-peer'), 'core-router');
+    await d.getByTestId('dialog-ok').click();
+    await expect(d.getByTestId('dialog-error')).toContainText('Injected conflict');
+    await expect(d.getByTestId('link-step-routes-local')).toHaveAttribute('data-state', 'failed');
+    for (const step of ['network', 'subnet', 'local', 'port', 'peer']) await expect(d.getByTestId(`link-step-${step}`)).toHaveAttribute('data-state', 'undone');
+    await expect(d.getByTestId('link-rolled-back')).toBeVisible();
+    await shot(page, S, '29-link-rolled-back');
+    const nets = (await mockApi(token, 'GET', '/network/v2.0/networks')).networks;
+    expect(nets.map((n: { name: string }) => n.name)).not.toContain('transit-edge-router-core-router');
+    const ports = (await mockApi(token, 'GET', '/network/v2.0/ports')).ports;
+    expect(ports.filter((p: { fixed_ips: { ip_address: string }[] }) => p.fixed_ips[0]?.ip_address?.startsWith('10.255.'))).toEqual([]);
+  });
+
+  test('link a third router to an existing transit network; provider 1.5 without extraroute-atomic', async ({ page, openApp }) => {
+    const token = await newSession('provider-1.5');
+    const routers = (await mockApi(token, 'GET', '/network/v2.0/routers')).routers as { id: string; name: string }[];
+    const id = (name: string) => routers.find((x) => x.name === name)!.id;
+    const net = (await mockApi(token, 'POST', '/network/v2.0/networks', { network: { name: 'transit' } })).network;
+    const sub = (await mockApi(token, 'POST', '/network/v2.0/subnets', { subnet: { network_id: net.id, cidr: '10.255.0.0/29', ip_version: 4, gateway_ip: '10.255.0.1' } })).subnet;
+    await mockApi(token, 'PUT', `/network/v2.0/routers/${id('edge-router')}/add_router_interface`, { subnet_id: sub.id });
+    const port = (await mockApi(token, 'POST', '/network/v2.0/ports', { port: { network_id: net.id, name: 'core-transit', fixed_ips: [{ subnet_id: sub.id, ip_address: '10.255.0.2' }] } })).port;
+    await mockApi(token, 'PUT', `/network/v2.0/routers/${id('core-router')}/add_router_interface`, { port_id: port.id });
+
+    await openApp('/routers', { token });
+    await openRouter(page, 'edge-router', 'links');
+    await expect(page.getByTestId('link-core-router')).toContainText('10.255.0.2');
+    await page.getByTestId('link-router').click();
+    const d = dialog(page, 'link-router');
+    await selectByText(d.locator('#link-peer'), 'lab-router');
+    await d.locator('#link-mode-existing').check();
+    await expect(d.locator('#link-subnet option')).toHaveCount(3);
+    await selectByText(d.locator('#link-subnet'), '10.255.0.0/29');
+    await expect(d).toContainText('edge-router gets 10.255.0.1, lab-router gets 10.255.0.3');
+    await expect(d.getByTestId('link-not-atomic')).toContainText('extraroute-atomic');
+    await expect(d).toContainText('other IP version than the transit subnet');
+    await expect(d.getByTestId('link-snat')).toContainText('lab-router has no external gateway, and SNAT of edge-router covers only its own subnets');
+    await shot(page, S, '30-link-existing-network');
+    await d.getByTestId('dialog-ok').click();
+    await expect(page.getByTestId('link-lab-router')).toContainText('10.255.0.3');
+    const lab = (await mockApi(token, 'GET', `/network/v2.0/routers/${id('lab-router')}`)).router;
+    expect(lab.routes).toEqual([{ destination: '10.10.1.0/24', nexthop: '10.255.0.1' }, { destination: '10.10.2.0/24', nexthop: '10.255.0.1' }]);
   });
 
   test('external gateway: view, clear blocked by FIPs, change SNAT', async ({ page, openApp }) => {

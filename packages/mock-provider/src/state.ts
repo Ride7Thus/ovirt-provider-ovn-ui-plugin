@@ -102,6 +102,8 @@ export class Session {
   gatewayChassis = true;
   /** octavia-port != 0 */
   lbEnabled = true;
+  /** extraroute-atomic (provider 1.6.0): add_extraroutes and remove_extraroutes; 1.5.0 answers them with 404 */
+  atomicRoutes = true;
   private rnd: () => number;
   private clock: number;
 
